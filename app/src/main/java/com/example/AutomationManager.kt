@@ -57,7 +57,35 @@ object AutomationManager {
           const bodyText = (document.body ? document.body.innerText : '').toLowerCase();
           const currentUrl = window.location.href.toLowerCase();
 
+          const isAgeStepPage =
+            bodyText.includes('how old are you') ||
+            bodyText.includes('enter your real age') ||
+            bodyText.includes('enter your age') ||
+            bodyText.includes('your real age') ||
+            bodyText.includes('what is your age') ||
+            bodyText.includes('what\'s your age') ||
+            bodyText.includes('কত বছর') ||
+            bodyText.includes('বয়স লিখুন') ||
+            bodyText.includes('বয়স লিখুন');
+
+          const isOnRegPage =
+            currentUrl.includes('/reg') ||
+            currentUrl.includes('/r.php') ||
+            currentUrl.includes('signup') ||
+            bodyText.includes('join facebook') ||
+            bodyText.includes('what\'s your name') ||
+            isAgeStepPage ||
+            bodyText.includes('create a password');
+
           // Check page indicators for existing account or no account
+          const hasAlreadyExistsMsg =
+            bodyText.includes('already an account') ||
+            bodyText.includes('account already exists') ||
+            bodyText.includes('already associated with an account') ||
+            bodyText.includes('already registered') ||
+            bodyText.includes('another account is using') ||
+            bodyText.includes('ইতিমধ্যে একটি অ্যাকাউন্ট');
+
           const hasAccountFoundMsg =
             bodyText.includes('enter password') ||
             bodyText.includes('enter your password') ||
@@ -69,11 +97,11 @@ object AutomationManager {
             bodyText.includes('we found 1 account') ||
             bodyText.includes('we found an account') ||
             bodyText.includes('account found') ||
-            bodyText.includes('পাসওয়ার্ড') ||
             bodyText.includes('কোড পাঠান') ||
             currentUrl.includes('/recover/') ||
             currentUrl.includes('/select_account/') ||
-            (currentUrl.includes('identify') && document.querySelector('input[type="password"]') !== null);
+            (currentUrl.includes('identify') && document.querySelector('input[type="password"]') !== null) ||
+            (mode === 'find_my_account' && bodyText.includes('পাসওয়ার্ড'));
 
           const hasNoAccountMsg =
             bodyText.includes('no search results') ||
@@ -103,8 +131,14 @@ object AutomationManager {
               }, 1000);
               return statusResult;
             }
+          } else if (mode === 'create_account') {
+            // Never abort registration just because a password step or login link appears
+            if (hasAlreadyExistsMsg) {
+              statusResult = 'Account found';
+              return statusResult;
+            }
           } else {
-            if (hasAccountFoundMsg && !bodyText.includes('registration')) {
+            if (hasAccountFoundMsg && !isOnRegPage && !bodyText.includes('registration')) {
               statusResult = 'Account found';
               return statusResult;
             }
@@ -136,26 +170,65 @@ object AutomationManager {
               .trim();
           }
 
+          function promoteClickableAncestor(el) {
+            if (!el) return el;
+            let curr = el;
+            for (let depth = 0; depth < 3 && curr && curr !== document.body; depth++) {
+              const tag = (curr.tagName || '').toLowerCase();
+              const role = (curr.getAttribute ? (curr.getAttribute('role') || '') : '').toLowerCase();
+              if (tag === 'button' || tag === 'input' || tag === 'a' || role === 'button' || (curr.getAttribute && curr.getAttribute('tabindex') === '0')) {
+                return curr;
+              }
+              curr = curr.parentElement;
+            }
+            return el;
+          }
+
           function clickElementSafely(el, delayMs) {
             if (!el) return false;
-            el.setAttribute('data-sxfb-last-click', String(Date.now()));
+            const target = promoteClickableAncestor(el);
+            const prevCount = parseInt(target.getAttribute ? (target.getAttribute('data-sxfb-click-count') || '0') : '0', 10) || 0;
+            if (target.setAttribute) {
+              target.setAttribute('data-sxfb-last-click', String(Date.now()));
+              target.setAttribute('data-sxfb-click-count', String(prevCount + 1));
+            }
             setTimeout(() => {
               try {
-                if (el.scrollIntoView) {
-                  el.scrollIntoView({ block: 'center', behavior: 'instant' });
+                if (target.scrollIntoView) {
+                  target.scrollIntoView({ block: 'center', behavior: 'instant' });
                 }
-                if (typeof el.focus === 'function') el.focus();
+                if (typeof target.focus === 'function') target.focus();
+
+                // Dispatch touch + pointer + mouse sequence for Meta WebLite / Bloks listeners
+                try {
+                  if (typeof window.TouchEvent === 'function' && typeof window.Touch === 'function') {
+                    const rect = target.getBoundingClientRect ? target.getBoundingClientRect() : { left: 0, top: 0, width: 10, height: 10 };
+                    const touchObj = new window.Touch({
+                      identifier: Date.now(),
+                      target: target,
+                      clientX: rect.left + rect.width / 2,
+                      clientY: rect.top + rect.height / 2
+                    });
+                    target.dispatchEvent(new window.TouchEvent('touchstart', { touches: [touchObj], targetTouches: [touchObj], changedTouches: [touchObj], bubbles: true, cancelable: true }));
+                    target.dispatchEvent(new window.TouchEvent('touchend', { touches: [], targetTouches: [], changedTouches: [touchObj], bubbles: true, cancelable: true }));
+                  }
+                } catch (te) {}
+
                 if (window.PointerEvent) {
-                  el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
+                  target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
                 }
-                el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+                target.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
                 if (window.PointerEvent) {
-                  el.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true }));
+                  target.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true }));
                 }
-                el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true }));
-                el.click();
+                target.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true }));
+                target.click();
+                // If clicking a promoted wrapper didn't match inner handler, also tap inner span/div once
+                if (target !== el && typeof el.click === 'function' && prevCount >= 1) {
+                  el.click();
+                }
               } catch (e) {
-                try { el.click(); } catch (err) {}
+                try { target.click(); } catch (err) {}
               }
             }, delayMs);
             return true;
@@ -163,7 +236,8 @@ object AutomationManager {
 
           // 0. Priority-0 Smart Dialog / Popup / Message Handler
           // Detects confirmation dialogs (e.g. "You're setting your birthday..." Cancel / OK),
-          // cookie/terms prompts, retryable error popups, and app-upsell overlays BEFORE form scanning.
+          // backdrop-wrapped cards WITHOUT role="dialog", standalone Cancel/OK pairs,
+          // cookie/terms prompts, retryable error popups, and app-upsell overlays.
           function findActiveDialogs() {
             const found = [];
             const seen = new Set();
@@ -193,13 +267,15 @@ object AutomationManager {
                 '[class*="modal" i], [class*="dialog" i], [class*="popup" i], [id*="dialog" i], [id*="modal" i]'
               );
               styledModals.forEach(el => {
+                if (!isElementVisible(el)) return;
                 const rect = el.getBoundingClientRect();
-                if (rect.width >= 180 && rect.height >= 70 && rect.height <= window.innerHeight * 0.96) {
+                if (rect.width >= 160 && rect.height >= 60 && rect.height <= window.innerHeight * 0.96) {
                   addIfValid(el, 500);
                 }
               });
             }
 
+            // Detect full-screen fixed backdrops wrapping an inner static/relative dialog card (common on Meta WebLite)
             if (found.length === 0) {
               const allNodes = Array.from(document.querySelectorAll('div, section, aside'));
               const vpArea = Math.max(1, window.innerWidth * window.innerHeight);
@@ -209,22 +285,62 @@ object AutomationManager {
                 try { style = window.getComputedStyle(el); } catch (e) { continue; }
                 if (style.position !== 'fixed' && style.position !== 'absolute') continue;
                 const z = parseInt(style.zIndex || '0', 10);
-                if (isNaN(z) || z < 5) continue;
+                if (isNaN(z) || z < 2) continue;
                 const rect = el.getBoundingClientRect();
                 const area = rect.width * rect.height;
-                if (rect.width < 180 || rect.height < 80 || area > vpArea * 0.92) continue;
                 const txt = (el.innerText || '').toLowerCase();
-                if (txt.length > 600) continue;
+                if (!txt || txt.length > 750) continue;
                 const hasActionPair =
                   (txt.includes('ok') && txt.includes('cancel')) ||
+                  (txt.includes('okay') && txt.includes('cancel')) ||
                   (txt.includes('confirm') && txt.includes('cancel')) ||
+                  (txt.includes('yes') && txt.includes('no')) ||
                   (txt.includes('agree') && (txt.includes('cancel') || txt.includes('decline'))) ||
-                  (txt.includes('try again')) ||
-                  (txt.includes('not now')) ||
-                  (txt.includes('allow all')) ||
-                  (txt.includes('accept all'));
-                if (hasActionPair) {
-                  addIfValid(el, 250);
+                  txt.includes('setting your birthday') ||
+                  txt.includes('try again') ||
+                  txt.includes('not now') ||
+                  txt.includes('allow all') ||
+                  txt.includes('accept all');
+                if (!hasActionPair) continue;
+
+                if (area <= vpArea * 0.95 && rect.width >= 160 && rect.height >= 70) {
+                  addIfValid(el, 320);
+                } else {
+                  // Backdrop wraps the white dialog card — grab its smallest matching child
+                  const childList = Array.from(el.querySelectorAll('div, section'));
+                  for (const child of childList) {
+                    if (!isElementVisible(child)) continue;
+                    const cr = child.getBoundingClientRect();
+                    const ct = (child.innerText || '').toLowerCase();
+                    if (cr.width >= 160 && cr.height >= 70 && (cr.width * cr.height) <= vpArea * 0.85 &&
+                        ((ct.includes('ok') && ct.includes('cancel')) || ct.includes('setting your birthday') || ct.includes('confirm') || ct.includes('try again') || ct.includes('not now'))) {
+                      addIfValid(child, 300);
+                    }
+                  }
+                  if (found.length === 0) addIfValid(el, 220);
+                }
+              }
+            }
+
+            // Final fallback: detect ANY compact parent container holding a Cancel + OK/Confirm/Yes/Agree pair
+            if (found.length === 0) {
+              const allLeaves = Array.from(document.querySelectorAll('button, [role="button"], a, span, div'));
+              const cancelLeaf = allLeaves.find(node => {
+                if (!isElementVisible(node)) return false;
+                if (node.children && node.children.length > 1) return false;
+                const t = getButtonText(node);
+                return t === 'cancel' || t === 'বাতিল' || t === 'decline' || t === 'reject';
+              });
+              if (cancelLeaf) {
+                let container = cancelLeaf.parentElement;
+                for (let step = 0; step < 5 && container && container !== document.body; step++) {
+                  const ct = (container.innerText || '').toLowerCase();
+                  if (ct.length > 0 && ct.length <= 500 &&
+                      (ct.includes('ok') || ct.includes('confirm') || ct.includes('yes') || ct.includes('agree') || ct.includes('accept') || ct.includes('allow') || ct.includes('continue') || ct.includes('ঠিক আছে'))) {
+                    addIfValid(container, 200);
+                    break;
+                  }
+                  container = container.parentElement;
                 }
               }
             }
@@ -240,7 +356,7 @@ object AutomationManager {
 
           function handleActiveDialogOrPopup() {
             const dialogs = findActiveDialogs();
-            if (dialogs.length === 0) return false;
+            if (dialogs.length === 0) return 'none';
 
             const appUpsellPatterns = [
               'open in app', 'open app', 'get the app', 'use the app', 'download the app',
@@ -282,9 +398,9 @@ object AutomationManager {
               const dialogText = (dialog.innerText || dialog.textContent || '').replace(/\s+/g, ' ').toLowerCase().trim();
               if (!dialogText) continue;
 
-              // Do not auto-dismiss manual verification / OTP / CAPTCHA dialogs blindly
+              // Do not auto-dismiss manual verification / OTP / CAPTCHA dialogs blindly or click behind them
               if (dialogText.includes('captcha') || dialogText.includes('verification code') || dialogText.includes('enter the code') || dialogText.includes('confirmation code')) {
-                continue;
+                return 'manual';
               }
 
               const isUpsell = appUpsellPatterns.some(p => dialogText.includes(p));
@@ -357,15 +473,19 @@ object AutomationManager {
 
               if (bestBtn) {
                 clickElementSafely(bestBtn, 200);
-                return true;
+                return 'handled';
               }
             }
 
-            return false;
+            return 'none';
           }
 
-          if (handleActiveDialogOrPopup()) {
+          const dialogStatus = handleActiveDialogOrPopup();
+          if (dialogStatus === 'handled') {
             return 'Dialog handled';
+          }
+          if (dialogStatus === 'manual') {
+            return 'Waiting for verification';
           }
 
           // Select a sensible radio option on choice screens (e.g. Gender screen in Create Account)
@@ -549,6 +669,8 @@ object AutomationManager {
             const placeholder = (input.placeholder || '').toLowerCase();
             const aria = (input.getAttribute('aria-label') || '').toLowerCase();
             const autocomplete = (input.getAttribute('autocomplete') || '').toLowerCase();
+            const inputMode = (input.getAttribute('inputmode') || '').toLowerCase();
+            const titleAttr = (input.getAttribute('title') || '').toLowerCase();
             let labelText = '';
             try {
               if (input.id) {
@@ -559,26 +681,33 @@ object AutomationManager {
                 }
               }
               const wrappingLabel = input.closest('label');
-              if (wrappingLabel && wrappingLabel.innerText && wrappingLabel.innerText.length < 60) {
+              if (wrappingLabel && wrappingLabel.innerText && wrappingLabel.innerText.length < 80) {
                 labelText += ' ' + wrappingLabel.innerText.toLowerCase();
               }
-              const labelledBy = input.getAttribute('aria-labelledby');
-              if (labelledBy) {
-                labelledBy.split(/\s+/).forEach(lid => {
-                  const node = document.getElementById(lid);
-                  if (node && node.innerText) labelText += ' ' + node.innerText.toLowerCase();
-                });
-              }
-              // Only include direct parent text if it is a small wrapper containing just this input
-              const parent = input.parentElement;
-              if (parent && parent.querySelectorAll('input, textarea, select').length === 1) {
-                const pt = (parent.innerText || '').trim().toLowerCase();
-                if (pt.length > 0 && pt.length <= 45) {
-                  labelText += ' ' + pt;
+              const refAttrs = ['aria-labelledby', 'aria-describedby'];
+              for (const attr of refAttrs) {
+                const refs = input.getAttribute(attr);
+                if (refs) {
+                  refs.split(/\s+/).forEach(rid => {
+                    const node = document.getElementById(rid);
+                    if (node && (node.innerText || node.textContent)) {
+                      labelText += ' ' + (node.innerText || node.textContent).toLowerCase();
+                    }
+                  });
                 }
               }
+              // Walk up to 3 single-input wrapper levels to capture floating labels (e.g. Bloks "Age")
+              let wrapper = input.parentElement;
+              for (let depth = 0; depth < 3 && wrapper && wrapper !== document.body; depth++) {
+                if (wrapper.querySelectorAll('input, textarea, select').length !== 1) break;
+                const wt = (wrapper.innerText || wrapper.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
+                if (wt.length > 0 && wt.length <= 90) {
+                  labelText += ' ' + wt;
+                }
+                wrapper = wrapper.parentElement;
+              }
             } catch (e) {}
-            return [name, id, placeholder, aria, autocomplete, labelText].join(' ').trim();
+            return [name, id, placeholder, aria, autocomplete, inputMode, titleAttr, labelText].join(' ').trim();
           }
 
           function selectAgeOption(selectEl, targetAge) {
@@ -643,6 +772,7 @@ object AutomationManager {
             const id = (input.id || '').toLowerCase();
             const placeholder = (input.placeholder || '').toLowerCase();
             const aria = (input.getAttribute('aria-label') || '').toLowerCase();
+            const inputMode = (input.getAttribute('inputmode') || '').toLowerCase();
             const combined = getFieldHintText(input);
 
             const isFirstNameBox = name === 'firstname' || name === 'fname' || name === 'fn' || name === 'first_name' ||
@@ -661,30 +791,45 @@ object AutomationManager {
               combined.includes('apellido') || combined.includes('nom de famille') || combined.includes('nachname') ||
               combined.includes('nama belakang');
 
-            const isAgeField = name.includes('age') || id.includes('age') ||
+            const isAgeHint = name.includes('age') || id.includes('age') ||
               name.includes('birthday') || id.includes('birthday') ||
               name === 'birthday_day' || name === 'birthday_month' || name === 'birthday_year' ||
               combined.includes('birthday') || combined.includes('birth year') || combined.includes('birth date') ||
               combined.includes('how old') || combined.includes('your age') ||
+              combined.includes('real age') || combined.includes('enter your age') ||
+              /\bage\b/.test(combined) ||
+              combined.includes('বয়স') || combined.includes('বয়স') ||
+              combined.includes('उम्र') || combined.includes('आयु') ||
+              combined.includes('العمر') || combined.includes('umur') ||
+              combined.includes('edad') || combined.includes('âge') ||
               (input.tagName === 'SELECT' && (combined.includes('day') || combined.includes('month') || combined.includes('year')));
 
-            const isPhoneField = type === 'tel' ||
-              name.includes('phone') || name.includes('mobile') || name === 'reg_email__' ||
-              combined.includes('phone') || combined.includes('mobile') || combined.includes('whatsapp') ||
-              (mode === 'find_my_account' && (type === 'text' || type === 'number' || combined.includes('email') || combined.includes('identify')));
+            const isPhoneHint = name.includes('phone') || name.includes('mobile') || name === 'reg_email__' ||
+              combined.includes('phone') || combined.includes('mobile') || combined.includes('whatsapp');
 
             const isPasswordField = type === 'password' || name.includes('pass') || name.includes('pwd') ||
               combined.includes('password') || combined.includes('পাসওয়ার্ড');
 
-            const isEmailField = type === 'email' || (combined.includes('email') && !isPhoneField);
+            const isEmailField = type === 'email' || (combined.includes('email') && !isPhoneHint && type !== 'tel');
 
             const isGenericNameField = !isFirstNameBox && !isLastNameBox &&
               combined.includes('name') && !combined.includes('username') && !combined.includes('user name') && !combined.includes('user_name');
 
+            const isSearchBox = type === 'search' || (input.getAttribute && input.getAttribute('role') === 'searchbox') ||
+              (mode !== 'find_my_account' && combined.includes('search'));
+
+            const isAgeCompatibleType = type === 'number' || type === 'text' || type === 'tel' || type === 'date' || type === '' || input.tagName === 'SELECT';
+
             if (isFirstNameBox) return 'first_name';
             if (isLastNameBox) return 'last_name';
-            if (isAgeField && (type === 'number' || type === 'text' || type === 'date' || input.tagName === 'SELECT')) return 'age';
+            if (isAgeHint && isAgeCompatibleType && !isPasswordField && !isPhoneHint) return 'age';
+            if (isAgeStepPage && !isPasswordField && !isEmailField && !isGenericNameField && !isPhoneHint && !isSearchBox &&
+                (isAgeCompatibleType || inputMode === 'numeric')) {
+              return 'age';
+            }
             if (isPasswordField) return 'password';
+            const isPhoneField = type === 'tel' || isPhoneHint ||
+              (mode === 'find_my_account' && (type === 'text' || type === 'number' || combined.includes('email') || combined.includes('identify')));
             if (isPhoneField || type === 'number') return 'phone';
             if (isEmailField) return 'email';
             if (isGenericNameField) return 'full_name';
@@ -692,9 +837,10 @@ object AutomationManager {
           }
 
           // 1. Scan visible editable fields, type into empty ones via Native Value Setter,
-          //    and track whether any fillable required field remains empty.
+          //    and track whether any fillable required/step field remains empty.
           const inputs = Array.from(document.querySelectorAll('input, textarea, select'));
           const skipTypes = new Set(['hidden', 'submit', 'button', 'image', 'reset', 'checkbox', 'radio', 'file', 'range', 'color']);
+          const strictEditableTypes = new Set(['', 'text', 'number', 'tel', 'email', 'password']);
           let filledAny = false;
           let missingRequiredField = false;
           const touchedForms = new Set();
@@ -706,7 +852,14 @@ object AutomationManager {
 
             const fieldKind = classifyField(input);
             if (fieldKind === 'unknown') {
-              if (input.required && (!input.value || input.value.trim() === '')) {
+              const isEmptyUnknown = !input.value || String(input.value).trim() === '';
+              const hintUnknown = getFieldHintText(input);
+              const isHeaderSearch = type === 'search' ||
+                (input.getAttribute && input.getAttribute('role') === 'searchbox') ||
+                (mode !== 'find_my_account' && hintUnknown.includes('search'));
+              const isEditableStepInput = input.tagName === 'TEXTAREA' || strictEditableTypes.has(type);
+              const isRequiredAttr = Boolean(input.required || (input.getAttribute && input.getAttribute('aria-required') === 'true'));
+              if (isEmptyUnknown && (isRequiredAttr || (!isHeaderSearch && isEditableStepInput && (isAgeStepPage || mode === 'create_account' || mode === 'find_my_account')))) {
                 missingRequiredField = true;
               }
               return;
@@ -759,6 +912,30 @@ object AutomationManager {
             }
           });
 
+          // 2. Smart inline validation/error recovery before clicking Next/Submit
+          if (mode === 'create_account' && !filledAny && (
+            bodyText.includes('too young') ||
+            bodyText.includes('valid age') ||
+            bodyText.includes('real age') ||
+            bodyText.includes('enter your real age') ||
+            bodyText.includes('enter your age') ||
+            bodyText.includes('real birthday') ||
+            bodyText.includes('wrong age') ||
+            bodyText.includes('বয়স') ||
+            bodyText.includes('বয়স')
+          )) {
+            const ageInput = inputs.find(inp => !skipTypes.has((inp.type || '').toLowerCase()) && !inp.disabled && !inp.readOnly && isElementVisible(inp) && classifyField(inp) === 'age');
+            if (ageInput && ageInput.tagName !== 'SELECT') {
+              const retryAge = 30 + Math.floor(Math.random() * 18);
+              if (simulateKeystrokeType(ageInput, String(retryAge))) {
+                filledAny = true;
+                missingRequiredField = false;
+              } else {
+                missingRequiredField = true;
+              }
+            }
+          }
+
           if (filledAny) {
             statusResult = 'Action executed';
           } else if (handleUncheckedRadioGroups()) {
@@ -771,34 +948,52 @@ object AutomationManager {
             return filledAny ? 'Action executed' : 'Waiting for fields';
           }
 
-          // 2. Precision scored Button Selector (only visible, enabled action buttons)
+          // 3. Precision scored Button Selector (supports semantic buttons AND Meta WebLite non-button CTAs)
           const excludedKeywords = [
             'cancel', 'back', 'previous', 'close', 'dismiss', 'not now', 'skip',
             'help', 'learn more', 'privacy', 'terms', 'cookie', 'forgot', 'forgotten',
             'switch account', 'change', 'edit', 'show password', 'hide password',
             'clear', 'remove', 'delete', 'menu', 'language', 'log out', 'logout',
-            'use date of birth', 'use email',
+            'use date of birth', 'use email', 'already have a profile', 'already have an account',
             'বাতিল', 'পিছনে', 'সাহায্য', 'ভুলে গেছেন'
           ];
+          if (mode === 'create_account') {
+            excludedKeywords.push('log in', 'login', 'sign in', 'find your account', 'find my account');
+          } else if (mode === 'find_my_account') {
+            excludedKeywords.push('create new account', 'create account', 'sign up');
+          }
 
           const modePrimaryKeywords = mode === 'find_my_account'
-            ? ['search', 'find account', 'find your account', 'did_submit', 'continue', 'next', 'ok', 'confirm', 'yes', 'try again', 'retry', 'submit', 'allow all', 'accept all', 'got it', 'খুঁজুন', 'অনুসন্ধান', 'ঠিক আছে', 'আবার চেষ্টা করুন', 'بحث', 'بحث عن حسابك', 'खोजें']
+            ? ['search', 'find account', 'find your account', 'did_submit', 'continue', 'next', 'ok', 'okay', 'confirm', 'yes', 'try again', 'retry', 'submit', 'allow all', 'accept all', 'got it', 'খুঁজুন', 'অনুসন্ধান', 'ঠিক আছে', 'আবার চেষ্টা করুন', 'بحث', 'بحث عن حسابك', 'खोजें']
             : mode === 'create_account'
-              ? ['sign up', 'create account', 'create new account', 'register', 'next', 'continue', 'ok', 'confirm', 'yes', 'i agree', 'agree', 'accept all', 'accept', 'allow all', 'allow', 'got it', 'get started', 'save', 'proceed', 'try again', 'retry', 'submit', 'done', 'create', 'use mobile number', 'use phone number', 'নিবন্ধন', 'পরবর্তী', 'এগিয়ে যান', 'চালিয়ে যান', 'ঠিক আছে', 'সম্মত', 'হ্যাঁ', 'إنشاء', 'تسجيل', 'التالي', 'متابعة', 'موافق', 'حسناً']
-              : ['submit', 'continue', 'next', 'ok', 'confirm', 'yes', 'search', 'sign up', 'register', 'log in', 'login', 'get started', 'i agree', 'agree', 'accept all', 'accept', 'allow all', 'allow', 'got it', 'save', 'proceed', 'try again', 'retry', 'done', 'পরবর্তী', 'অনুসন্ধান', 'খুঁজুন', 'এগিয়ে যান', 'চালিয়ে যান', 'ঠিক আছে'];
+              ? ['next', 'continue', 'sign up', 'create account', 'create new account', 'register', 'ok', 'okay', 'confirm', 'yes', 'i agree', 'agree', 'accept all', 'accept', 'allow all', 'allow', 'got it', 'get started', 'save', 'proceed', 'try again', 'retry', 'submit', 'done', 'create', 'use mobile number', 'use phone number', 'নিবন্ধন', 'পরবর্তী', 'এগিয়ে যান', 'চালিয়ে যান', 'ঠিক আছে', 'সম্মত', 'হ্যাঁ', 'إنشاء', 'تسجيل', 'التالي', 'متابعة', 'موافق', 'حسناً']
+              : ['submit', 'continue', 'next', 'ok', 'okay', 'confirm', 'yes', 'search', 'sign up', 'register', 'log in', 'login', 'get started', 'i agree', 'agree', 'accept all', 'accept', 'allow all', 'allow', 'got it', 'save', 'proceed', 'try again', 'retry', 'done', 'পরবর্তী', 'অনুসন্ধান', 'খুঁজুন', 'এগিয়ে যান', 'চালিয়ে যান', 'ঠিক আছে'];
 
           function findBestActionButton() {
-            const candidates = Array.from(document.querySelectorAll('button, input[type="submit"], input[type="button"], [role="button"], a[role="button"]'));
+            const candidateSet = new Set(Array.from(document.querySelectorAll(
+              'button, input[type="submit"], input[type="button"], [role="button"], a[role="button"], [tabindex="0"], [onclick]'
+            )));
+
+            // Meta WebLite fallback: also check visible leaf div/span/a elements with exact primary CTA text
+            const extraLeaves = document.querySelectorAll('div, span, a');
+            for (const leaf of extraLeaves) {
+              if (leaf.children && leaf.children.length > 0) continue;
+              const t = getButtonText(leaf);
+              if (t && t.length <= 24 && modePrimaryKeywords.includes(t)) {
+                candidateSet.add(promoteClickableAncestor(leaf));
+              }
+            }
+
             const now = Date.now();
             let bestEl = null;
             let bestScore = -1;
 
-            for (const el of candidates) {
+            for (const el of candidateSet) {
               if (!isElementVisible(el)) continue;
-              if (el.disabled || el.getAttribute('aria-disabled') === 'true') continue;
+              if (el.disabled || (el.getAttribute && el.getAttribute('aria-disabled') === 'true')) continue;
 
-              const lastClick = parseInt(el.getAttribute('data-sxfb-last-click') || '0', 10);
-              if (now - lastClick < 1200) continue;
+              const lastClick = parseInt((el.getAttribute && el.getAttribute('data-sxfb-last-click')) || '0', 10);
+              if (now - lastClick < 1000) continue;
 
               const tag = (el.tagName || '').toLowerCase();
               const type = (el.type || '').toLowerCase();
@@ -818,9 +1013,15 @@ object AutomationManager {
               if (isSubmitType) {
                 score += 60;
               } else if (tag === 'button' || (tag === 'input' && type === 'button')) {
-                score += 25;
-              } else if (el.getAttribute('role') === 'button') {
-                score += 20;
+                score += 30;
+              } else if (el.getAttribute && el.getAttribute('role') === 'button') {
+                score += 24;
+              } else if (el.getAttribute && el.getAttribute('tabindex') === '0') {
+                score += 18;
+              } else if (tag === 'a') {
+                score += 10;
+              } else {
+                score += 8;
               }
 
               // Strong bonus if button belongs to the same <form> we just typed into
@@ -860,8 +1061,24 @@ object AutomationManager {
           let clickedButton = false;
 
           if (targetButton) {
-            clickElementSafely(targetButton, filledAny ? 350 : 180);
+            const clickCount = parseInt((targetButton.getAttribute && targetButton.getAttribute('data-sxfb-click-count')) || '0', 10) || 0;
+            clickElementSafely(targetButton, filledAny ? 350 : 150);
             clickedButton = true;
+
+            // If repeated clicks on Next/Submit didn't advance the page, also press Enter on the last visible input
+            if (clickCount >= 2) {
+              const visibleInput = inputs.find(inp => !skipTypes.has((inp.type || '').toLowerCase()) && isElementVisible(inp) && inp.value && String(inp.value).trim() !== '');
+              if (visibleInput) {
+                setTimeout(() => {
+                  try {
+                    visibleInput.focus();
+                    visibleInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+                    visibleInput.dispatchEvent(new KeyboardEvent('keypress', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+                    visibleInput.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+                  } catch (e) {}
+                }, 420);
+              }
+            }
           }
 
           if (filledAny || clickedButton) {
@@ -902,10 +1119,6 @@ object AutomationManager {
         } else if (resStr.contains("No account")) {
           onNumberCategorized(assignedNumber, false)
           onNumberConsumed(assignedNumber)
-        } else if (resStr.contains("Action executed")) {
-          if (automationMode == AutomationMode.CREATE_ACCOUNT) {
-            onNumberConsumed(assignedNumber)
-          }
         }
       }
     }

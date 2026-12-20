@@ -182,11 +182,14 @@ fun ControlPanelScreen(
   var isAutomationRunning by remember { mutableStateOf(false) }
   val latestAutomationRunning by rememberUpdatedState(isAutomationRunning)
   var automationJob by remember { mutableStateOf<Job?>(null) }
+  var clearReloadJob by remember { mutableStateOf<Job?>(null) }
 
   DisposableEffect(Unit) {
     onDispose {
       automationJob?.cancel()
       automationJob = null
+      clearReloadJob?.cancel()
+      clearReloadJob = null
     }
   }
 
@@ -498,7 +501,11 @@ fun ControlPanelScreen(
       onSelectAutomationMode = { mode ->
         automationMode = mode
         NumberListManager.saveAutomationMode(context, mode)
-        val targetUrl = if (mode == AutomationMode.FIND_MY_ACCOUNT) URL_FIND_ACCOUNT else URL_CREATE_ACCOUNT
+        val targetUrl = when (mode) {
+          AutomationMode.FIND_MY_ACCOUNT -> URL_FIND_ACCOUNT
+          AutomationMode.CREATE_ACCOUNT -> URL_CREATE_ACCOUNT
+          AutomationMode.DEFAULT -> if (currentMode == PageMode.LTD) resolvedLtdUrl else resolvedFbUrl
+        }
         activeUrl = targetUrl
         for (i in 1..10) {
           val idx = i - 1
@@ -631,7 +638,7 @@ fun ControlPanelScreen(
                     slots[idx] = slots[idx].copy(status = "Loading...", isRunning = false)
                     webViews[i]?.let { webView ->
                       applyUserAgentMode(webView, context, UserAgentMode.ANDROID)
-                      clearWebViewData(webView)
+                      clearWebViewData(webView, clearDiskCache = (i == 1))
                       loadUrlWithLanguage(webView, resolvedFbUrl, LanguageManager.DEFAULT_LANGUAGE)
                     }
                   }
@@ -972,17 +979,37 @@ fun ControlPanelScreen(
               automationJob?.cancel()
               automationJob = null
               isAutomationRunning = false
-              clearAllAppData(context) {
-                scope.launch {
-                  for (i in 1..10) {
-                    val idx = i - 1
-                    slots[idx] = slots[idx].copy(status = "Loading...", isRunning = false)
-                    webViews[i]?.let { webView ->
-                      clearWebViewData(webView)
-                      loadUrlWithLanguage(webView, activeUrl, slotLanguages[i] ?: activeLanguage)
+              clearReloadJob?.cancel()
+              clearReloadJob = null
+
+              for (i in 1..10) {
+                val idx = i - 1
+                if (idx in slots.indices) {
+                  slots[idx] = slots[idx].copy(status = "Clearing...", isRunning = false)
+                }
+              }
+
+              clearAllWindowsSessions(webViews.values.toList()) {
+                clearReloadJob = scope.launch {
+                  val target = activeUrl
+                  val activeLimit = activeWindowCount.coerceIn(1, 10)
+                  val orderedSlots = (1..activeLimit).toList() + ((activeLimit + 1)..10).toList()
+
+                  for ((orderIdx, slotId) in orderedSlots.withIndex()) {
+                    if (!isActive) break
+                    val idx = slotId - 1
+                    if (idx in slots.indices) {
+                      slots[idx] = slots[idx].copy(status = "Loading...", isRunning = false)
+                    }
+                    webViews[slotId]?.let { webView ->
+                      loadUrlWithLanguage(webView, target, slotLanguages[slotId] ?: activeLanguage)
+                    }
+                    // Tiny stagger keeps active windows fast and avoids saturating proxy/DNS/TLS
+                    if (orderIdx < orderedSlots.lastIndex) {
+                      kotlinx.coroutines.delay(if (slotId <= activeLimit) 60L else 120L)
                     }
                   }
-                  snackbarHostState.showSnackbar("All 10 windows sessions & data cleared successfully")
+                  snackbarHostState.showSnackbar("All 10 windows sessions cleared • Reloading fast")
                 }
               }
             }
@@ -1192,7 +1219,7 @@ fun SlotCard(
           // Refresh Icon Button
           Box(
             modifier = Modifier
-              .size(28.dp)
+              .size(32.dp)
               .clickable(onClick = onRefresh)
               .testTag("slot_${slot.id}_refresh"),
             contentAlignment = Alignment.Center
@@ -1208,7 +1235,7 @@ fun SlotCard(
           // Play Icon Button
           Box(
             modifier = Modifier
-              .size(28.dp)
+              .size(32.dp)
               .clickable(onClick = onPlay)
               .testTag("slot_${slot.id}_play"),
             contentAlignment = Alignment.Center
@@ -1224,7 +1251,7 @@ fun SlotCard(
           // Expand / Zoom Icon Button
           Box(
             modifier = Modifier
-              .size(28.dp)
+              .size(32.dp)
               .clickable(onClick = onExpand)
               .testTag("slot_${slot.id}_search"),
             contentAlignment = Alignment.Center

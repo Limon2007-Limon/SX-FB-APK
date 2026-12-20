@@ -61,9 +61,54 @@ fun clearAllAppData(context: Context, onComplete: () -> Unit = {}) {
   }
 }
 
-fun clearWebViewData(webView: WebView) {
+/**
+ * Fast session-only clear for all 10 WebView windows:
+ * Clears cookies, WebStorage (localStorage/sessionStorage/IndexedDB), history, form data,
+ * and SSL state WITHOUT deleting Chromium's live internal directories (`app_webview`/`app_textures`)
+ * or wiping the shared static JS/CSS disk cache. Preserves app settings (numbers, proxy, mode).
+ */
+fun clearAllWindowsSessions(
+  webViews: Collection<WebView>,
+  onComplete: () -> Unit = {}
+) {
+  webViews.forEach { webView ->
+    try {
+      webView.stopLoading()
+      webView.evaluateJavascript(
+        "try{localStorage.clear();sessionStorage.clear();}catch(e){}",
+        null
+      )
+      webView.clearHistory()
+      webView.clearFormData()
+      webView.clearSslPreferences()
+    } catch (_: Throwable) {
+    }
+  }
+
+  try {
+    WebStorage.getInstance().deleteAllData()
+  } catch (_: Throwable) {
+  }
+
+  try {
+    val cookieManager = CookieManager.getInstance()
+    cookieManager.removeAllCookies {
+      try {
+        cookieManager.flush()
+      } catch (_: Throwable) {
+      }
+      onComplete()
+    }
+  } catch (_: Throwable) {
+    onComplete()
+  }
+}
+
+fun clearWebViewData(webView: WebView, clearDiskCache: Boolean = false) {
   webView.stopLoading()
-  webView.clearCache(true)
+  if (clearDiskCache) {
+    webView.clearCache(true)
+  }
   webView.clearHistory()
   webView.clearFormData()
   webView.clearSslPreferences()

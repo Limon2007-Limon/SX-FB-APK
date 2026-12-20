@@ -1,6 +1,7 @@
 package com.example
 
 import android.content.Context
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -845,6 +846,109 @@ class AppFeaturesRobolectricTest {
     composeTestRule.waitForIdle()
     assertEquals(listOf(4, 6), selectedCounts)
     composeTestRule.onNodeWithText("6 Slots").performScrollTo().assertIsDisplayed()
+  }
+
+  @Test
+  fun `clearAllWindowsSessions invokes callback and preserves user app settings`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    NumberListManager.saveNumbers(context, listOf("01712345678"))
+    NumberListManager.saveAutomationDelaySeconds(context, 3)
+    NumberListManager.saveActiveWindowCount(context, 4)
+
+    var callbackCalled = false
+    clearAllWindowsSessions(emptyList()) {
+      callbackCalled = true
+    }
+    org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+
+    assertTrue("Callback should be invoked", callbackCalled)
+    assertEquals(listOf("01712345678"), NumberListManager.loadNumbers(context))
+    assertEquals(3, NumberListManager.loadAutomationDelaySeconds(context))
+    assertEquals(4, NumberListManager.loadActiveWindowCount(context))
+  }
+
+  @Test
+  fun `All 10 SlotCard windows render and Refresh Play Expand buttons trigger callbacks`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val refreshed = mutableListOf<Int>()
+    val played = mutableListOf<Int>()
+    val expanded = mutableListOf<Int>()
+
+    composeTestRule.setContent {
+      MyApplicationTheme(darkTheme = true) {
+        androidx.compose.foundation.layout.Column(
+          modifier = androidx.compose.ui.Modifier.verticalScroll(
+            androidx.compose.foundation.rememberScrollState()
+          )
+        ) {
+          for (slotId in 1..10) {
+            SlotCard(
+              slot = SlotState(id = slotId, status = "FB", isRunning = true),
+              isExpanded = false,
+              proxyReady = false, // Avoid spawning 10 real native WebViews in JVM test
+              provideWebView = { android.webkit.WebView(context) },
+              onRefresh = { refreshed.add(slotId) },
+              onPlay = { played.add(slotId) },
+              onExpand = { expanded.add(slotId) }
+            )
+          }
+        }
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    for (slotId in 1..10) {
+      composeTestRule.onNodeWithTag("slot_${slotId}_refresh").performScrollTo().performClick()
+      composeTestRule.onNodeWithTag("slot_${slotId}_play").performScrollTo().performClick()
+      composeTestRule.onNodeWithTag("slot_${slotId}_search").performScrollTo().performClick()
+    }
+    composeTestRule.waitForIdle()
+
+    assertEquals((1..10).toList(), refreshed)
+    assertEquals((1..10).toList(), played)
+    assertEquals((1..10).toList(), expanded)
+  }
+
+  @Test
+  fun `SettingsDialog Select Mode switches cleanly between Default Find and Create`() {
+    val modes = mutableListOf<AutomationMode>()
+    composeTestRule.setContent {
+      MyApplicationTheme(darkTheme = true) {
+        SettingsDialog(
+          userAgentMode = UserAgentMode.ANDROID,
+          currentUrl = "https://m.facebook.com/reg/",
+          proxySettings = ProxySettings(),
+          isProxySupported = true,
+          serialNumbers = emptyList(),
+          onSelectUserAgent = {},
+          onLoadCustomUrl = {},
+          onApplyProxy = { _, _ -> },
+          onDisableProxy = {},
+          onSaveNumbers = {},
+          onClearNumbers = {},
+          automationMode = AutomationMode.DEFAULT,
+          onSelectAutomationMode = { modes.add(it) },
+          onDismiss = {}
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("select_automation_mode_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("automation_mode_find_button").performScrollTo().performClick()
+    composeTestRule.onNodeWithTag("automation_mode_create_button").performScrollTo().performClick()
+    composeTestRule.onNodeWithTag("automation_mode_default_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+
+    assertEquals(
+      listOf(
+        AutomationMode.FIND_MY_ACCOUNT,
+        AutomationMode.CREATE_ACCOUNT,
+        AutomationMode.DEFAULT
+      ),
+      modes
+    )
   }
 }
 
