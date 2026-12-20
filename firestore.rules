@@ -1,0 +1,164 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        ('email' in request.auth.token &&
+          'email_verified' in request.auth.token &&
+          request.auth.token.email == 'limonff908070@gmail.com' &&
+          request.auth.token.email_verified == true) ||
+        ('phone_number' in request.auth.token &&
+          request.auth.token.phone_number == '+8801735136559') ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidHttpUrl(url) {
+      return url is string && url.size() >= 8 && url.size() <= 500 &&
+        (url.matches('^https://.*') || url.matches('^http://.*'));
+    }
+
+    function isValidAppConfig(data) {
+      return isValidHttpUrl(data.defaultFbUrl) &&
+        isValidHttpUrl(data.defaultLtdUrl) &&
+        data.maintenanceMode is bool &&
+        (!('noticeMessage' in data) || (data.noticeMessage is string && data.noticeMessage.size() <= 500)) &&
+        (!('maintenanceMessage' in data) || (data.maintenanceMessage is string && data.maintenanceMessage.size() <= 500)) &&
+        (!('proxyFeatureEnabled' in data) || data.proxyFeatureEnabled is bool) &&
+        (!('customUrlFeatureEnabled' in data) || data.customUrlFeatureEnabled is bool) &&
+        (!('numbersFeatureEnabled' in data) || data.numbersFeatureEnabled is bool) &&
+        (!('appDownloadUrl' in data) || (data.appDownloadUrl is string && (data.appDownloadUrl.size() == 0 || isValidHttpUrl(data.appDownloadUrl)))) &&
+        (!('appLatestVersion' in data) || (data.appLatestVersion is string && data.appLatestVersion.size() <= 40)) &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidUserProfile(data, expectedUserId) {
+      return data.userId is string && data.userId == expectedUserId &&
+        data.displayName is string && data.displayName.size() <= 100 &&
+        data.email is string && data.email.size() <= 200 &&
+        data.blocked is bool &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidWorkspaceSettings(data, expectedUserId) {
+      return data.userId is string && data.userId == expectedUserId &&
+        isValidHttpUrl(data.activeUrl) &&
+        data.userAgentMode is string &&
+        data.userAgentMode in ['ANDROID', 'IPHONE', 'DESKTOP'] &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // Trusted admin registry: managed only in Firebase Console or backend
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list, create, update, delete: if false;
+    }
+
+    // Global remote configuration controlled by the Admin Panel app
+    match /appConfig/{configId} {
+      allow get: if isValidId(configId) && isSignedIn();
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() &&
+        isValidId(configId) &&
+        incoming().keys().hasAll(['defaultFbUrl', 'defaultLtdUrl', 'maintenanceMode', 'updatedAt']) &&
+        incoming().keys().hasOnly([
+          'defaultFbUrl', 'defaultLtdUrl', 'noticeMessage',
+          'maintenanceMode', 'maintenanceMessage',
+          'proxyFeatureEnabled', 'customUrlFeatureEnabled', 'numbersFeatureEnabled',
+          'appDownloadUrl', 'appLatestVersion',
+          'updatedAt'
+        ]) &&
+        isValidAppConfig(incoming());
+
+      allow update: if isAdmin() &&
+        isValidId(configId) &&
+        isValidAppConfig(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'defaultFbUrl', 'defaultLtdUrl', 'noticeMessage',
+          'maintenanceMode', 'maintenanceMessage',
+          'proxyFeatureEnabled', 'customUrlFeatureEnabled', 'numbersFeatureEnabled',
+          'appDownloadUrl', 'appLatestVersion',
+          'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(configId);
+    }
+
+    // User profiles (contain PII email — strictly owner or admin)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        incoming().keys().hasAll(['userId', 'displayName', 'email', 'blocked', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'displayName', 'email', 'blocked', 'createdAt', 'updatedAt']) &&
+        incoming().blocked == false &&
+        isValidUserProfile(incoming(), userId);
+
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt && (
+          (isOwner(userId) &&
+            incoming().blocked == existing().blocked &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'updatedAt'])) ||
+          (isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'blocked', 'updatedAt']))
+        );
+
+      allow delete: if isValidId(userId) && isAdmin();
+
+      // Per-user synced workspace settings (owner isolated)
+      match /workspace/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && isOwner(userId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(docId) &&
+          incoming().keys().hasAll(['userId', 'activeUrl', 'userAgentMode', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'activeUrl', 'userAgentMode', 'updatedAt']) &&
+          isValidWorkspaceSettings(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(docId) &&
+          isValidWorkspaceSettings(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['activeUrl', 'userAgentMode', 'updatedAt']);
+
+        allow delete: if isValidId(userId) && isValidId(docId) && isOwner(userId);
+      }
+    }
+  }
+}

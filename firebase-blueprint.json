@@ -1,0 +1,147 @@
+{
+  "entities": {
+    "AppConfig": {
+      "title": "AppConfig",
+      "description": "Global remote configuration controlled by the Admin Panel app.",
+      "type": "object",
+      "properties": {
+        "defaultFbUrl": {
+          "type": "string",
+          "description": "Remote default URL for the FB mode button."
+        },
+        "defaultLtdUrl": {
+          "type": "string",
+          "description": "Remote default URL for the Ltd mode button."
+        },
+        "noticeMessage": {
+          "type": "string",
+          "description": "Optional announcement banner shown to users."
+        },
+        "maintenanceMode": {
+          "type": "boolean",
+          "description": "When true, blocks normal usage and shows maintenanceMessage."
+        },
+        "maintenanceMessage": {
+          "type": "string",
+          "description": "Message shown during maintenance mode."
+        },
+        "proxyFeatureEnabled": {
+          "type": "boolean",
+          "description": "Remote toggle for Proxy settings panel."
+        },
+        "customUrlFeatureEnabled": {
+          "type": "boolean",
+          "description": "Remote toggle for Custom URL settings panel."
+        },
+        "numbersFeatureEnabled": {
+          "type": "boolean",
+          "description": "Remote toggle for Serial Numbers List settings panel."
+        },
+        "appDownloadUrl": {
+          "type": "string",
+          "description": "Optional external http/https download link for the companion app."
+        },
+        "appLatestVersion": {
+          "type": "string",
+          "description": "Optional version label for the downloadable app build (e.g. 1.0.0)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last config update. Clients must submit FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["defaultFbUrl", "defaultLtdUrl", "maintenanceMode", "updatedAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Registered user profile and admin-controlled access state.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name from Google Sign-In."
+        },
+        "email": {
+          "type": "string",
+          "description": "User email address (PII - restricted to owner or admin)."
+        },
+        "blocked": {
+          "type": "boolean",
+          "description": "Admin-controlled flag to block user access."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable creation timestamp. Clients must submit FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update timestamp. Clients must submit FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "displayName", "email", "blocked", "createdAt", "updatedAt"]
+    },
+    "WorkspaceSettings": {
+      "title": "WorkspaceSettings",
+      "description": "Per-user synced browser workspace preferences.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "activeUrl": {
+          "type": "string",
+          "description": "Last active URL loaded in the control panel."
+        },
+        "userAgentMode": {
+          "type": "string",
+          "enum": ["ANDROID", "IPHONE", "DESKTOP"],
+          "description": "Active User-Agent preset name."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update timestamp. Clients must submit FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "activeUrl", "userAgentMode", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted admin marker document.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "description": "Admin email address."
+        }
+      },
+      "required": ["email"]
+    }
+  },
+  "firestore": {
+    "/admins/{userId}": {
+      "schema": { "$ref": "AdminRecord" },
+      "description": "Server/console-managed admin registry. Users can read only their own admin flag."
+    },
+    "/appConfig/{configId}": {
+      "schema": { "$ref": "AppConfig" },
+      "description": "Global remote configuration document (global) read by signed-in users and managed by admins."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "UserProfile" },
+      "description": "User profiles containing PII; readable by owner or admin, writable with field restrictions."
+    },
+    "/users/{userId}/workspace/{docId}": {
+      "schema": { "$ref": "WorkspaceSettings" },
+      "description": "Per-user synced browser preferences strictly isolated to the owner."
+    }
+  }
+}

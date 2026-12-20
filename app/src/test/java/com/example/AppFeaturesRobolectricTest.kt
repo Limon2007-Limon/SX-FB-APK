@@ -1,0 +1,519 @@
+package com.example
+
+import android.content.Context
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.test.core.app.ApplicationProvider
+import com.example.ui.theme.MyApplicationTheme
+import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseOptions
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class AppFeaturesRobolectricTest {
+
+  @get:Rule
+  val composeTestRule = createComposeRule()
+
+  @Before
+  fun initFirebaseForTest() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    if (FirebaseApp.getApps(context).isEmpty()) {
+      FirebaseApp.initializeApp(
+        context,
+        FirebaseOptions.Builder()
+          .setApplicationId("1:1234567890:android:test")
+          .setApiKey("test-api-key")
+          .setProjectId("demo-test-project")
+          .build()
+      )
+    }
+  }
+
+  // --- URL & Proxy & Numbers & Cleaner Logic Tests ---
+
+  @Test
+  fun `normalizeHttpUrl handles valid and unsafe URLs`() {
+    assertEquals("https://m.facebook.com/reg/", normalizeHttpUrl("https://m.facebook.com/reg/"))
+    assertEquals("https://example.com", normalizeHttpUrl("example.com"))
+    assertEquals("http://localhost:8080/test", normalizeHttpUrl("http://localhost:8080/test"))
+    assertNull(normalizeHttpUrl(""))
+    assertNull(normalizeHttpUrl("   "))
+    assertNull(normalizeHttpUrl("javascript:alert(1)"))
+    assertNull(normalizeHttpUrl("data:text/html,hi"))
+    assertNull(normalizeHttpUrl("file:///etc/passwd"))
+    assertNull(normalizeHttpUrl("ftp://example.com/file"))
+    assertNull(normalizeHttpUrl("not a url"))
+    assertNull(normalizeHttpUrl("singleword"))
+  }
+
+  @Test
+  fun `tryParseProxyString parses all supported formats and rejects invalid ones`() {
+    val http = tryParseProxyString("http://1.2.3.4:8080", ProxyProtocol.HTTP)
+    assertNotNull(http)
+    assertEquals(ProxyProtocol.HTTP, http!!.protocol)
+    assertEquals("1.2.3.4", http.host)
+    assertEquals(8080, http.port)
+
+    val socks = tryParseProxyString("socks5://5.6.7.8:1080", ProxyProtocol.HTTP)
+    assertNotNull(socks)
+    assertEquals(ProxyProtocol.SOCKS5, socks!!.protocol)
+    assertEquals("5.6.7.8", socks.host)
+    assertEquals(1080, socks.port)
+
+    val withCreds = tryParseProxyString("10.0.0.1:3128:user1:pass:word", ProxyProtocol.HTTP)
+    assertNotNull(withCreds)
+    assertEquals("10.0.0.1", withCreds!!.host)
+    assertEquals(3128, withCreds.port)
+    assertEquals("user1", withCreds.username)
+    assertEquals("pass:word", withCreds.password)
+
+    val atSyntax = tryParseProxyString("https://alice:secret@proxy.example.com:8443/path", ProxyProtocol.HTTP)
+    assertNotNull(atSyntax)
+    assertEquals(ProxyProtocol.HTTPS, atSyntax!!.protocol)
+    assertEquals("proxy.example.com", atSyntax.host)
+    assertEquals(8443, atSyntax.port)
+    assertEquals("alice", atSyntax.username)
+    assertEquals("secret", atSyntax.password)
+
+    assertNull(tryParseProxyString("1.2.3.4:99999", ProxyProtocol.HTTP))
+    assertNull(tryParseProxyString("invalid", ProxyProtocol.HTTP))
+  }
+
+  @Test
+  fun `ProxyManager saves loads and validates settings`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val saved = ProxySettings(
+      enabled = true,
+      protocol = ProxyProtocol.SOCKS5,
+      host = "192.168.1.10",
+      port = 1080,
+      username = "u",
+      password = "p"
+    )
+    assertTrue(saved.isValidEndpoint())
+    assertEquals("socks5://192.168.1.10:1080", saved.formattedRule())
+    assertEquals("SOCKS5 • 192.168.1.10:1080", saved.displaySummary())
+
+    ProxyManager.saveSettings(context, saved)
+    val loaded = ProxyManager.loadSavedSettings(context)
+    assertEquals(saved, loaded)
+  }
+
+  @Test
+  fun `NumberListManager parses saves and clears serial numbers`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val parsed = NumberListManager.parseSerialNumbers("01700000001\n01700000002, 01700000003; 01700000004\n  \n")
+    assertEquals(
+      listOf("01700000001", "01700000002", "01700000003", "01700000004"),
+      parsed
+    )
+
+    NumberListManager.saveNumbers(context, parsed)
+    assertEquals(parsed, NumberListManager.loadNumbers(context))
+
+    NumberListManager.clearNumbers(context)
+    assertTrue(NumberListManager.loadNumbers(context).isEmpty())
+  }
+
+  @Test
+  fun `sanitizeAuthError removes backend provider names`() {
+    val cleaned = sanitizeAuthError("FirebaseAuth error from Firebase / Firestore Identity Platform")
+    assertFalse(cleaned.contains("firebase", ignoreCase = true))
+    assertFalse(cleaned.contains("firestore", ignoreCase = true))
+    assertFalse(cleaned.contains("identity platform", ignoreCase = true))
+  }
+
+  @Test
+  fun `clearAllAppData removes app prefs and cache but protects Firebase files`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    NumberListManager.saveNumbers(context, listOf("01711111111"))
+    ProxyManager.saveSettings(context, ProxySettings(enabled = true, host = "1.2.3.4", port = 8080))
+
+    val protectedFile = File(context.filesDir, "com.google.firebase.test.dat").apply { writeText("keep") }
+    val appFile = File(context.filesDir, "temp_session.dat").apply { writeText("delete") }
+
+    clearAllAppData(context)
+
+    assertTrue("App numbers should be cleared", NumberListManager.loadNumbers(context).isEmpty())
+    assertFalse("App proxy should be cleared", ProxyManager.loadSavedSettings(context).enabled)
+    assertTrue("Protected Firebase file must remain", protectedFile.exists())
+    assertFalse("App temp file should be deleted", appFile.exists())
+    protectedFile.delete()
+  }
+
+  @Test
+  fun `WorkspaceSettings resolveUserAgentMode falls back safely`() {
+    assertEquals(UserAgentMode.DESKTOP, WorkspaceSettings(userAgentMode = "DESKTOP").resolveUserAgentMode())
+    assertEquals(UserAgentMode.IPHONE, WorkspaceSettings(userAgentMode = "IPHONE").resolveUserAgentMode())
+    assertEquals(UserAgentMode.ANDROID, WorkspaceSettings(userAgentMode = "UNKNOWN_MODE").resolveUserAgentMode())
+  }
+
+  // --- Compose UI Button & Feature Tests ---
+
+  @Test
+  fun `LanguageManager picks different random language and localizes Facebook URLs`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val initial = LanguageManager.DEFAULT_LANGUAGE
+    val next = LanguageManager.pickRandomNext(initial, kotlin.random.Random(42))
+    assertTrue("Random language should differ from current", next.shortCode != initial.shortCode)
+
+    LanguageManager.saveLanguage(context, next)
+    assertEquals(next.shortCode, LanguageManager.loadSavedLanguage(context).shortCode)
+
+    val localized = LanguageManager.applyLanguageToUrl(
+      "https://limited.facebook.com/reg/?cid=103&wtsid=abc",
+      LanguageManager.findByCode("BN")
+    )
+    assertTrue(localized.contains("locale=bn_IN"))
+    assertTrue(localized.contains("cid=103"))
+    assertTrue(localized.contains("wtsid=abc"))
+
+    val nonFb = "https://example.com/page"
+    assertEquals(nonFb, LanguageManager.applyLanguageToUrl(nonFb, LanguageManager.findByCode("FR")))
+
+    // Custom & named manual language resolution + per-window persistence
+    assertEquals("BN", LanguageManager.resolveUserInputLanguage("Bengali")?.shortCode)
+    assertEquals("AR", LanguageManager.resolveUserInputLanguage("arabic")?.shortCode)
+    assertEquals("MS", LanguageManager.resolveUserInputLanguage("Malay")?.shortCode)
+    assertEquals("pt_PT", LanguageManager.resolveUserInputLanguage("pt-PT")?.fbLocale)
+    assertNull(LanguageManager.resolveUserInputLanguage("   "))
+
+    LanguageManager.saveSlotLanguage(context, 4, LanguageManager.findByCode("FR"))
+    val loadedSlots = LanguageManager.loadSlotLanguages(context, LanguageManager.DEFAULT_LANGUAGE)
+    assertEquals("FR", loadedSlots[4]?.shortCode)
+  }
+
+  @Test
+  fun `Manual Window Language changes individual window and confirms Apply All`() {
+    var updatedWindow: Pair<Int, String>? = null
+    var appliedAllCode: String? = null
+
+    composeTestRule.setContent {
+      MyApplicationTheme(darkTheme = true) {
+        SettingsDialog(
+          userAgentMode = UserAgentMode.ANDROID,
+          currentUrl = "https://m.facebook.com/reg/",
+          proxySettings = ProxySettings(),
+          isProxySupported = true,
+          serialNumbers = emptyList(),
+          onSelectUserAgent = {},
+          onLoadCustomUrl = {},
+          onApplyProxy = { _, _ -> },
+          onDisableProxy = {},
+          onSaveNumbers = {},
+          onClearNumbers = {},
+          activeLanguage = LanguageManager.DEFAULT_LANGUAGE,
+          slotLanguages = (1..10).associateWith { LanguageManager.DEFAULT_LANGUAGE },
+          onSetWindowLanguage = { windowId, lang ->
+            updatedWindow = windowId to lang.shortCode
+          },
+          onApplyLanguageToAllWindows = { lang ->
+            appliedAllCode = lang.shortCode
+          },
+          onDismiss = {}
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    // Expand manual Window Language panel
+    composeTestRule.onNodeWithTag("manual_window_lang_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+
+    // Window numbers #1..#10 are visible
+    composeTestRule.onNodeWithTag("manual_window_select_1").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("manual_window_select_10").performScrollTo().assertIsDisplayed()
+
+    // Select Window #3 and assign Arabic via chip
+    composeTestRule.onNodeWithTag("manual_window_select_3").performScrollTo().performClick()
+    composeTestRule.onNodeWithTag("manual_lang_apply_window_button").performScrollTo()
+    composeTestRule.onNodeWithTag("manual_lang_chip_ar").performScrollTo().performClick()
+    composeTestRule.onNodeWithTag("manual_lang_apply_window_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(3 to "AR", updatedWindow)
+
+    // Tap small Apply All button -> opens confirmation dialog -> Cancel keeps appliedAllCode null
+    composeTestRule.onNodeWithTag("manual_lang_apply_all_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("manual_lang_confirm_dialog").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("manual_lang_confirm_cancel_button").performClick()
+    composeTestRule.waitForIdle()
+    assertNull(appliedAllCode)
+
+    // Tap Apply All again -> Confirm applies to all 10 windows
+    composeTestRule.onNodeWithTag("manual_lang_apply_all_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("manual_lang_confirm_yes_button").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals("AR", appliedAllCode)
+  }
+
+  @Test
+  fun `SettingsDialog all buttons and admin visibility work correctly`() {
+    var selectedUa: UserAgentMode? = null
+    var loadedUrl: String? = null
+    var savedNumbers: List<String>? = null
+    var clearedNumbers = false
+    var openedAdmin = false
+    var signedOut = false
+    var dismissed = false
+    var randomizedLang = false
+
+    composeTestRule.setContent {
+      MyApplicationTheme(darkTheme = true) {
+        SettingsDialog(
+          userAgentMode = UserAgentMode.ANDROID,
+          currentUrl = "https://m.facebook.com/reg/",
+          proxySettings = ProxySettings(),
+          isProxySupported = true,
+          serialNumbers = listOf("01700000001"),
+          onSelectUserAgent = { selectedUa = it },
+          onLoadCustomUrl = { loadedUrl = it },
+          onApplyProxy = { _, _ -> },
+          onDisableProxy = {},
+          onSaveNumbers = { savedNumbers = it },
+          onClearNumbers = { clearedNumbers = true },
+          userEmail = "limonff908070@gmail.com",
+          numbersFeatureEnabled = true,
+          proxyFeatureEnabled = true,
+          customUrlFeatureEnabled = true,
+          isAdmin = true,
+          onOpenAdminControl = { openedAdmin = true },
+          onSignOut = { signedOut = true },
+          activeLanguage = LanguageManager.DEFAULT_LANGUAGE,
+          onRandomizeLanguage = {
+            randomizedLang = true
+            LanguageManager.findByCode("BN")
+          },
+          onDismiss = { dismissed = true }
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    // Ensure "User-Agent" text and old 3-button row are removed
+    composeTestRule.onNodeWithText("User-Agent", substring = true, ignoreCase = true).assertDoesNotExist()
+    composeTestRule.onNodeWithTag("user_agent_iphone_button").assertDoesNotExist()
+
+    // Single Windows/Android Mobile toggle switches to Windows (DESKTOP)
+    composeTestRule.onNodeWithTag("desktop_mode_button").performClick()
+    assertEquals(UserAgentMode.DESKTOP, selectedUa)
+
+    // LANG button randomizes language across all 10 windows
+    composeTestRule.onNodeWithTag("language_random_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    assertTrue(randomizedLang)
+    composeTestRule.onNodeWithText("All 10 windows switched to বাংলা (BN)").performScrollTo().assertIsDisplayed()
+
+    // Numbers list toggle + save + clear
+    composeTestRule.onNodeWithTag("numbers_settings_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("numbers_input").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("import_numbers_file_button").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("save_numbers_button").performScrollTo().performClick()
+    assertEquals(listOf("01700000001"), savedNumbers)
+    composeTestRule.onNodeWithTag("clear_numbers_button").performScrollTo().performClick()
+    assertTrue(clearedNumbers)
+
+    // Proxy panel toggle
+    composeTestRule.onNodeWithTag("proxy_settings_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("proxy_host_input").performScrollTo().assertIsDisplayed()
+
+    // Custom URL button
+    composeTestRule.onNodeWithTag("load_custom_url_button").performScrollTo().performClick()
+    assertEquals("https://m.facebook.com/reg/", loadedUrl)
+
+    // Admin Control button visible for admin
+    composeTestRule.onNodeWithTag("open_admin_control_button").performScrollTo().performClick()
+    assertTrue(openedAdmin)
+
+    // Sign Out button
+    composeTestRule.onNodeWithTag("sign_out_button").performScrollTo().performClick()
+    assertTrue(signedOut)
+
+    // Close button
+    composeTestRule.onNodeWithTag("settings_close_button").performClick()
+    assertTrue(dismissed)
+  }
+
+  @Test
+  fun `Set Password button validates inputs and updates password without Firebase text`() {
+    assertEquals("Password must be at least 6 characters.", validateNewPassword("123", "123"))
+    assertEquals("Passwords do not match.", validateNewPassword("abc123", "abc124"))
+    assertNull(validateNewPassword("strongPass1", "strongPass1"))
+
+    var submittedPassword: String? = null
+    composeTestRule.setContent {
+      MyApplicationTheme(darkTheme = true) {
+        SettingsDialog(
+          userAgentMode = UserAgentMode.ANDROID,
+          currentUrl = "https://m.facebook.com/reg/",
+          proxySettings = ProxySettings(),
+          isProxySupported = true,
+          serialNumbers = emptyList(),
+          onSelectUserAgent = {},
+          onLoadCustomUrl = {},
+          onApplyProxy = { _, _ -> },
+          onDisableProxy = {},
+          onSaveNumbers = {},
+          onClearNumbers = {},
+          userEmail = "user@example.com",
+          onSetPasswordOverride = { pwd ->
+            submittedPassword = pwd
+            Result.success("Password updated successfully.")
+          },
+          onDismiss = {}
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    // Ensure zero Firebase text appears on Settings screen
+    composeTestRule.onNodeWithText("Firebase", substring = true, ignoreCase = true).assertDoesNotExist()
+
+    // Expand Set Password panel
+    composeTestRule.onNodeWithTag("set_password_settings_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+
+    // Short password shows error
+    composeTestRule.onNodeWithTag("new_password_input").performScrollTo().performTextInput("12345")
+    composeTestRule.onNodeWithTag("confirm_password_input").performScrollTo().performTextInput("12345")
+    composeTestRule.onNodeWithTag("save_password_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("Password must be at least 6 characters.").performScrollTo().assertIsDisplayed()
+
+    // Mismatch shows error
+    composeTestRule.onNodeWithTag("new_password_input").performScrollTo().performTextInput("9")
+    composeTestRule.onNodeWithTag("confirm_password_input").performScrollTo().performTextInput("8")
+    composeTestRule.onNodeWithTag("save_password_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("Passwords do not match.").performScrollTo().assertIsDisplayed()
+  }
+
+  @Test
+  fun `Set Password submits matching valid password and shows success banner`() {
+    var submittedPassword: String? = null
+    composeTestRule.setContent {
+      MyApplicationTheme(darkTheme = true) {
+        SettingsDialog(
+          userAgentMode = UserAgentMode.ANDROID,
+          currentUrl = "https://m.facebook.com/reg/",
+          proxySettings = ProxySettings(),
+          isProxySupported = true,
+          serialNumbers = emptyList(),
+          onSelectUserAgent = {},
+          onLoadCustomUrl = {},
+          onApplyProxy = { _, _ -> },
+          onDisableProxy = {},
+          onSaveNumbers = {},
+          onClearNumbers = {},
+          userEmail = "user@example.com",
+          onSetPasswordOverride = { pwd ->
+            submittedPassword = pwd
+            Result.success("Password updated successfully.")
+          },
+          onDismiss = {}
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("set_password_settings_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("new_password_input").performScrollTo().performTextInput("secure99")
+    composeTestRule.onNodeWithTag("confirm_password_input").performScrollTo().performTextInput("secure99")
+    composeTestRule.onNodeWithTag("save_password_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+
+    assertEquals("secure99", submittedPassword)
+    composeTestRule.onNodeWithText("Password updated successfully.").performScrollTo().assertIsDisplayed()
+  }
+
+  @Test
+  fun `SettingsDialog hides Admin Control button for non-admin users`() {
+    composeTestRule.setContent {
+      MyApplicationTheme(darkTheme = true) {
+        SettingsDialog(
+          userAgentMode = UserAgentMode.ANDROID,
+          currentUrl = "https://m.facebook.com/reg/",
+          proxySettings = ProxySettings(),
+          isProxySupported = true,
+          serialNumbers = emptyList(),
+          onSelectUserAgent = {},
+          onLoadCustomUrl = {},
+          onApplyProxy = { _, _ -> },
+          onDisableProxy = {},
+          onSaveNumbers = {},
+          onClearNumbers = {},
+          userEmail = "regular@example.com",
+          numbersFeatureEnabled = false,
+          proxyFeatureEnabled = false,
+          customUrlFeatureEnabled = false,
+          isAdmin = false,
+          onOpenAdminControl = {},
+          onSignOut = {},
+          onDismiss = {}
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("open_admin_control_button").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("numbers_settings_button").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("proxy_settings_button").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("load_custom_url_button").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("sign_out_button").performScrollTo().assertIsDisplayed()
+  }
+
+  @Test
+  fun `AuthScreen shows Email and Google login with zero Phone or Firebase text`() {
+    composeTestRule.setContent {
+      MyApplicationTheme(darkTheme = true) {
+        AuthScreen(onAuthSuccess = {})
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithText("SX FB").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Firebase", substring = true, ignoreCase = true).assertDoesNotExist()
+    composeTestRule.onNodeWithTag("auth_tab_phone").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("auth_send_otp_button").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("auth_email_input").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("auth_password_input").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("auth_email_submit_button").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("auth_forgot_password_button").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("google_sign_in_button").performScrollTo().assertIsDisplayed()
+
+    // Toggle to Create Account mode shows Full Name input
+    composeTestRule.onNodeWithTag("auth_toggle_mode_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("auth_name_input").performScrollTo().assertIsDisplayed()
+
+    // Validation error when submitting invalid email
+    composeTestRule.onNodeWithTag("auth_name_input").performTextInput("Test User")
+    composeTestRule.onNodeWithTag("auth_email_input").performScrollTo().performTextInput("bad-email")
+    composeTestRule.onNodeWithTag("auth_password_input").performScrollTo().performTextInput("123456")
+    composeTestRule.onNodeWithTag("auth_email_submit_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("Please enter a valid email address.").performScrollTo().assertIsDisplayed()
+  }
+}

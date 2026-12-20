@@ -1,0 +1,6 @@
+{
+  "name": "SX FB",
+  "description": "Multi-slot control dashboard app UI",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
