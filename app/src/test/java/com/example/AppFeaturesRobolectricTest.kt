@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import com.example.ui.theme.MyApplicationTheme
@@ -949,6 +950,55 @@ class AppFeaturesRobolectricTest {
       ),
       modes
     )
+    // Verify no hardcoded URLs are shown inside Select Mode option cards
+    assertTrue(composeTestRule.onAllNodesWithText("m.facebook.com/login/identify", substring = true).fetchSemanticsNodes().isEmpty())
+    assertTrue(composeTestRule.onAllNodesWithText("m.facebook.com/reg/#", substring = true).fetchSemanticsNodes().isEmpty())
+  }
+
+  @Test
+  fun `resolvePageModeForUrl maps FB Ltd and custom URLs accurately`() {
+    assertEquals(PageMode.FB, resolvePageModeForUrl(URL_FB, URL_FB, URL_LTD))
+    assertEquals(PageMode.LTD, resolvePageModeForUrl(URL_LTD, URL_FB, URL_LTD))
+    assertEquals(PageMode.CUSTOM, resolvePageModeForUrl(URL_DESKTOP_FB, URL_FB, URL_LTD))
+    assertEquals(PageMode.CUSTOM, resolvePageModeForUrl("https://example.com/signup", URL_FB, URL_LTD))
+    assertEquals("Web", PageMode.CUSTOM.buttonLabel)
+  }
+
+  @Test
+  fun `WebsiteUrlDialog switches Desktop Mobile and applies custom URLs and presets`() {
+    val applied = mutableListOf<Pair<String, UserAgentMode>>()
+    composeTestRule.setContent {
+      MyApplicationTheme(darkTheme = true) {
+        WebsiteUrlDialog(
+          currentUrl = URL_FB,
+          resolvedFbUrl = URL_FB,
+          resolvedLtdUrl = URL_LTD,
+          userAgentMode = UserAgentMode.ANDROID,
+          onApplyUrl = { url, ua -> applied.add(url to ua) },
+          onDismiss = {}
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    // Choose Desktop and apply a custom URL
+    composeTestRule.onNodeWithTag("site_dialog_desktop_button").performClick()
+    composeTestRule.onNodeWithTag("site_dialog_url_input").performTextClearance()
+    composeTestRule.onNodeWithTag("site_dialog_url_input").performTextInput("example.com/login")
+    composeTestRule.onNodeWithTag("site_dialog_apply_button").performClick()
+    composeTestRule.waitForIdle()
+
+    assertEquals("https://example.com/login" to UserAgentMode.DESKTOP, applied.last())
+
+    // www.FB preset switches to desktop URL with DESKTOP mode
+    composeTestRule.onNodeWithTag("site_preset_desktop_fb_button").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(URL_DESKTOP_FB to UserAgentMode.DESKTOP, applied.last())
+
+    // Ltd preset respects currently selected mode
+    composeTestRule.onNodeWithTag("site_preset_ltd_button").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(URL_LTD to UserAgentMode.DESKTOP, applied.last())
   }
 }
 

@@ -526,8 +526,7 @@ fun SettingsDialog(
                 // Option 1: Default
                 AutomationModeOptionCard(
                   title = "Default",
-                  subtitle = "Runs automation on the page selected via top action bar (Lite, FB, Ltd) across all 10 windows.",
-                  targetUrl = "Active Page from Top Bar (Lite / FB / Ltd)",
+                  subtitle = "Runs smart automation on whatever website is currently open in each window.",
                   isSelected = isDefault,
                   activeColor = Color(0xFF2563EB),
                   borderColor = Color(0xFF60A5FA),
@@ -541,8 +540,7 @@ fun SettingsDialog(
                 // Option 2: Find My Account
                 AutomationModeOptionCard(
                   title = "Find My Account",
-                  subtitle = "Searches phone numbers to identify existing accounts and separates them into Found & No Account files.",
-                  targetUrl = "Loads: https://m.facebook.com/login/identify/",
+                  subtitle = "Searches phone numbers on the active website to identify existing accounts and saves them into Found & No Account files.",
                   isSelected = isFind,
                   activeColor = Color(0xFFE11D48),
                   borderColor = Color(0xFFFB7185),
@@ -556,8 +554,7 @@ fun SettingsDialog(
                 // Option 3: Create Account
                 AutomationModeOptionCard(
                   title = "Create Account",
-                  subtitle = "Automatically creates new accounts with authentic country-specific names, age (30-50), and configured password.",
-                  targetUrl = "Loads: https://m.facebook.com/reg/#",
+                  subtitle = "Automatically fills registration forms on the active website with country-specific names, age (30-50), and configured password.",
                   isSelected = isCreate,
                   activeColor = Color(0xFF059669),
                   borderColor = Color(0xFF34D399),
@@ -1855,7 +1852,6 @@ fun FindAccountFilesModalDialog(
 fun AutomationModeOptionCard(
   title: String,
   subtitle: String,
-  targetUrl: String,
   isSelected: Boolean,
   activeColor: Color,
   borderColor: Color,
@@ -1926,12 +1922,6 @@ fun AutomationModeOptionCard(
           color = Color(0xFFCBD5E1),
           fontSize = 11.sp,
           lineHeight = 15.sp
-        )
-        Text(
-          text = targetUrl,
-          color = borderColor,
-          fontSize = 10.sp,
-          fontWeight = FontWeight.SemiBold
         )
       }
     }

@@ -23,9 +23,9 @@ const val FILE_ACCOUNTS_FOUND = "facebook_accounts_found.txt"
 const val FILE_NO_ACCOUNTS = "facebook_no_accounts.txt"
 
 enum class AutomationMode(val id: String, val label: String, val description: String) {
-  DEFAULT("default", "Default", "Runs automation on the page selected via top action bar (Lite, FB, Ltd)"),
+  DEFAULT("default", "Default", "Runs smart automation on the currently loaded website"),
   FIND_MY_ACCOUNT("find_my_account", "Find My Account", "Searches if phone number has an existing account"),
-  CREATE_ACCOUNT("create_account", "Create Account", "Creates a new account if none exists");
+  CREATE_ACCOUNT("create_account", "Create Account", "Creates a new account with generated profile details");
 
   companion object {
     fun fromId(id: String?): AutomationMode {

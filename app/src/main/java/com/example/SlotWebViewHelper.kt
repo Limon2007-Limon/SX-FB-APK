@@ -221,9 +221,16 @@ fun loadUrlWithLanguage(webView: WebView, url: String, language: AppLanguage) {
 }
 
 fun applyUserAgentMode(webView: WebView, context: Context, mode: UserAgentMode) {
-  webView.settings.userAgentString = resolveUserAgent(context, mode)
-  webView.settings.useWideViewPort = true
-  webView.settings.loadWithOverviewMode = true
+  webView.settings.apply {
+    userAgentString = resolveUserAgent(context, mode)
+    useWideViewPort = true
+    loadWithOverviewMode = true
+    domStorageEnabled = true
+    setSupportZoom(true)
+    builtInZoomControls = true
+    displayZoomControls = false
+    textZoom = 100
+  }
 }
 
 fun detachFromParent(webView: WebView): WebView {

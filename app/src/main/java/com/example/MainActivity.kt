@@ -11,6 +11,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -27,7 +29,10 @@ import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
@@ -46,6 +51,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -67,13 +73,25 @@ import kotlinx.coroutines.tasks.await
 internal const val URL_FB = "https://m.facebook.com/reg/"
 internal const val URL_LTD =
   "https://limited.facebook.com/reg/?cid=103&wtsid=rdr_0P6bOVWb9jKaNlS27&refsrc=deprecated&_rdr"
-internal const val URL_FIND_ACCOUNT = "https://m.facebook.com/login/identify/"
-internal const val URL_CREATE_ACCOUNT = "https://m.facebook.com/reg/#"
+internal const val URL_DESKTOP_FB = "https://www.facebook.com/reg/"
 
 enum class PageMode(val url: String, val buttonLabel: String) {
   INITIAL_LITE(URL_FB, "Lite"),
   FB(URL_FB, "FB"),
-  LTD(URL_LTD, "Ltd")
+  LTD(URL_LTD, "Ltd"),
+  CUSTOM("", "Web")
+}
+
+internal fun resolvePageModeForUrl(
+  url: String,
+  resolvedFbUrl: String,
+  resolvedLtdUrl: String
+): PageMode {
+  return when {
+    url.equals(resolvedLtdUrl, ignoreCase = true) -> PageMode.LTD
+    url.equals(resolvedFbUrl, ignoreCase = true) -> PageMode.FB
+    else -> PageMode.CUSTOM
+  }
 }
 
 class MainActivity : ComponentActivity() {
@@ -177,6 +195,7 @@ fun ControlPanelScreen(
     mutableStateOf(LanguageManager.loadSlotLanguages(context, activeLanguage))
   }
   var showSettingsDialog by remember { mutableStateOf(false) }
+  var showSiteDialog by remember { mutableStateOf(false) }
   var showClearConfirmDialog by remember { mutableStateOf(false) }
   var expandedSlotId by remember { mutableStateOf<Int?>(null) }
   var isAutomationRunning by remember { mutableStateOf(false) }
@@ -286,6 +305,7 @@ fun ControlPanelScreen(
             val changedUa = savedUa != userAgentMode
             activeUrl = savedUrl
             userAgentMode = savedUa
+            currentMode = resolvePageModeForUrl(savedUrl, resolvedFbUrl, resolvedLtdUrl)
             if (changedUrl || changedUa) {
               for (i in 1..10) {
                 webViews[i]?.let { webView ->
@@ -318,6 +338,33 @@ fun ControlPanelScreen(
           }
         }
       )
+    }
+  }
+
+  fun applyWebsiteToAllWindows(
+    url: String,
+    uaMode: UserAgentMode = userAgentMode,
+    feedback: String? = null
+  ) {
+    val uaChanged = uaMode != userAgentMode
+    activeUrl = url
+    userAgentMode = uaMode
+    currentMode = resolvePageModeForUrl(url, resolvedFbUrl, resolvedLtdUrl)
+    for (i in 1..10) {
+      val idx = i - 1
+      slots[idx] = slots[idx].copy(status = "Loading...", isRunning = true)
+      webViews[i]?.let { webView ->
+        if (uaChanged) {
+          applyUserAgentMode(webView, context, uaMode)
+        }
+        loadUrlWithLanguage(webView, url, slotLanguages[i] ?: activeLanguage)
+      }
+    }
+    scope.launch {
+      repository.saveWorkspaceSettings(url, uaMode)
+      if (!feedback.isNullOrBlank()) {
+        snackbarHostState.showSnackbar(feedback)
+      }
     }
   }
 
@@ -392,19 +439,12 @@ fun ControlPanelScreen(
         }
       },
       onLoadCustomUrl = { url ->
-        activeUrl = url
         showSettingsDialog = false
-        for (i in 1..10) {
-          val idx = i - 1
-          slots[idx] = slots[idx].copy(status = "Loading...", isRunning = true)
-          webViews[i]?.let { webView ->
-            loadUrlWithLanguage(webView, url, slotLanguages[i] ?: activeLanguage)
-          }
-        }
-        scope.launch {
-          repository.saveWorkspaceSettings(url, userAgentMode)
-          snackbarHostState.showSnackbar("Loading custom URL in all 10 windows")
-        }
+        applyWebsiteToAllWindows(
+          url = url,
+          uaMode = userAgentMode,
+          feedback = "Loading custom URL in all 10 windows"
+        )
       },
       onApplyProxy = { newProxy, onError ->
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !ProxyNotifier.hasNotificationPermission(context)) {
@@ -501,19 +541,6 @@ fun ControlPanelScreen(
       onSelectAutomationMode = { mode ->
         automationMode = mode
         NumberListManager.saveAutomationMode(context, mode)
-        val targetUrl = when (mode) {
-          AutomationMode.FIND_MY_ACCOUNT -> URL_FIND_ACCOUNT
-          AutomationMode.CREATE_ACCOUNT -> URL_CREATE_ACCOUNT
-          AutomationMode.DEFAULT -> if (currentMode == PageMode.LTD) resolvedLtdUrl else resolvedFbUrl
-        }
-        activeUrl = targetUrl
-        for (i in 1..10) {
-          val idx = i - 1
-          slots[idx] = slots[idx].copy(status = "Loading...", isRunning = true)
-          webViews[i]?.let { webView ->
-            loadUrlWithLanguage(webView, targetUrl, slotLanguages[i] ?: activeLanguage)
-          }
-        }
         scope.launch { snackbarHostState.showSnackbar("Automation mode: ${mode.label}") }
       },
       automationDelaySeconds = automationDelaySeconds,
@@ -595,6 +622,25 @@ fun ControlPanelScreen(
       onDismiss = { showSettingsDialog = false }
     )
     return
+  }
+
+  if (showSiteDialog) {
+    WebsiteUrlDialog(
+      currentUrl = activeUrl,
+      resolvedFbUrl = resolvedFbUrl,
+      resolvedLtdUrl = resolvedLtdUrl,
+      userAgentMode = userAgentMode,
+      onApplyUrl = { url, uaMode ->
+        showSiteDialog = false
+        val modeTag = if (uaMode == UserAgentMode.DESKTOP) "Windows Mode" else "Mobile"
+        applyWebsiteToAllWindows(
+          url = url,
+          uaMode = uaMode,
+          feedback = "Loaded across all 10 windows ($modeTag)"
+        )
+      },
+      onDismiss = { showSiteDialog = false }
+    )
   }
 
   if (showClearConfirmDialog) {
@@ -835,19 +881,6 @@ fun ControlPanelScreen(
                 return@DashboardButton
               }
 
-              val targetUrl = when (automationMode) {
-                AutomationMode.FIND_MY_ACCOUNT -> URL_FIND_ACCOUNT
-                AutomationMode.CREATE_ACCOUNT -> URL_CREATE_ACCOUNT
-                AutomationMode.DEFAULT -> if (currentMode == PageMode.LTD) resolvedLtdUrl else resolvedFbUrl
-              }
-              if (activeUrl != targetUrl) {
-                activeUrl = targetUrl
-                for (i in 1..10) {
-                  webViews[i]?.let { webView ->
-                    loadUrlWithLanguage(webView, targetUrl, slotLanguages[i] ?: activeLanguage)
-                  }
-                }
-              }
               if (automationMode == AutomationMode.CREATE_ACCOUNT && automationPassword.isBlank()) {
                 scope.launch {
                   snackbarHostState.showSnackbar("Warning: Password is empty. Please configure password in Settings > Set Password.")
@@ -903,12 +936,14 @@ fun ControlPanelScreen(
                       webViews[slotId]?.let { webView ->
                         // Wait until page finishes loading before running automation on this slot
                         if (webView.progress !in 1..99) {
+                          val currentStartUrl = activeUrl
                           AutomationManager.executeContinuousAutomation(
                             webView = webView,
                             slotId = slotId,
                             serialNumbers = currentNumbers,
                             automationMode = currentMode,
                             configuredPassword = currentPassword,
+                            startUrl = currentStartUrl,
                             onNumberCategorized = { num, hasAccount ->
                               if (hasAccount) {
                                 NumberListManager.addAccountFound(context, num)
@@ -938,33 +973,15 @@ fun ControlPanelScreen(
             }
           )
 
-          // Lite / FB / Ltd Toggle Button
+          // Website URL & Desktop/Mobile Selector Button (right after START)
           DashboardButton(
             text = currentMode.buttonLabel,
-            icon = Icons.Default.Bolt,
+            icon = if (userAgentMode == UserAgentMode.DESKTOP) Icons.Default.DesktopWindows else Icons.Default.Language,
             gradient = Brush.horizontalGradient(listOf(KRedDark, KRedLight)),
             borderColor = Color(0xFFFCA5A5),
             modifier = Modifier.weight(1f).padding(horizontal = 4.dp).testTag("lite_button"),
             onClick = {
-              val nextMode =
-                when (currentMode) {
-                  PageMode.INITIAL_LITE -> PageMode.FB
-                  PageMode.FB -> PageMode.LTD
-                  PageMode.LTD -> PageMode.FB
-                }
-              val targetUrl = if (nextMode == PageMode.LTD) resolvedLtdUrl else resolvedFbUrl
-              currentMode = nextMode
-              activeUrl = targetUrl
-              for (i in 1..10) {
-                val idx = i - 1
-                slots[idx] = slots[idx].copy(status = "Loading...", isRunning = true)
-                webViews[i]?.let { webView ->
-                  loadUrlWithLanguage(webView, targetUrl, slotLanguages[i] ?: activeLanguage)
-                }
-              }
-              scope.launch {
-                repository.saveWorkspaceSettings(targetUrl, userAgentMode)
-              }
+              showSiteDialog = true
             }
           )
 
@@ -1103,6 +1120,256 @@ fun ControlPanelScreen(
       }
     }
   }
+}
+
+@Composable
+fun WebsiteUrlDialog(
+  currentUrl: String,
+  resolvedFbUrl: String,
+  resolvedLtdUrl: String,
+  userAgentMode: UserAgentMode,
+  onApplyUrl: (String, UserAgentMode) -> Unit,
+  onDismiss: () -> Unit
+) {
+  var urlInput by remember(currentUrl) { mutableStateOf(currentUrl) }
+  var selectedUa by remember(userAgentMode) { mutableStateOf(userAgentMode) }
+  var urlError by remember { mutableStateOf<String?>(null) }
+
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    modifier = Modifier.testTag("website_url_dialog"),
+    containerColor = Color(0xFF0F1E36),
+    titleContentColor = Color.White,
+    textContentColor = Color(0xFFCBD5E1),
+    title = {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+      ) {
+        Icon(
+          imageVector = Icons.Default.Language,
+          contentDescription = null,
+          tint = Color(0xFF38BDF8),
+          modifier = Modifier.size(22.dp)
+        )
+        Text(
+          text = "Website & View",
+          fontWeight = FontWeight.Bold,
+          fontSize = 18.sp
+        )
+      }
+    },
+    text = {
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+      ) {
+        Text(
+          text = "Choose a website URL for all 10 windows and switch between Mobile or Windows Desktop view.",
+          color = Color(0xFFCBD5E1),
+          fontSize = 12.sp,
+          lineHeight = 16.sp
+        )
+
+        // View mode switch: Mobile vs Desktop Windows
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+          val isMobile = selectedUa != UserAgentMode.DESKTOP
+          val isDesktop = selectedUa == UserAgentMode.DESKTOP
+
+          Surface(
+            color = if (isMobile) Color(0xFF1D4ED8) else Color(0xFF162744),
+            shape = RoundedCornerShape(10.dp),
+            border = BorderStroke(1.dp, if (isMobile) Color(0xFF7DD3FC) else Color(0xFF334155)),
+            modifier = Modifier
+              .weight(1f)
+              .heightIn(min = 48.dp)
+              .clip(RoundedCornerShape(10.dp))
+              .clickable { selectedUa = UserAgentMode.ANDROID }
+              .testTag("site_dialog_mobile_button")
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.Center,
+              modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp)
+            ) {
+              Icon(
+                imageVector = Icons.Default.PhoneAndroid,
+                contentDescription = "Mobile View",
+                tint = Color.White,
+                modifier = Modifier.size(16.dp)
+              )
+              Spacer(modifier = Modifier.width(6.dp))
+              Text(
+                text = "Mobile",
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
+              )
+            }
+          }
+
+          Surface(
+            color = if (isDesktop) Color(0xFF047857) else Color(0xFF162744),
+            shape = RoundedCornerShape(10.dp),
+            border = BorderStroke(1.dp, if (isDesktop) Color(0xFF6EE7B7) else Color(0xFF334155)),
+            modifier = Modifier
+              .weight(1f)
+              .heightIn(min = 48.dp)
+              .clip(RoundedCornerShape(10.dp))
+              .clickable { selectedUa = UserAgentMode.DESKTOP }
+              .testTag("site_dialog_desktop_button")
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.Center,
+              modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp)
+            ) {
+              Icon(
+                imageVector = Icons.Default.DesktopWindows,
+                contentDescription = "Desktop Windows View",
+                tint = Color.White,
+                modifier = Modifier.size(16.dp)
+              )
+              Spacer(modifier = Modifier.width(6.dp))
+              Text(
+                text = "Desktop",
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
+              )
+            }
+          }
+        }
+
+        // Quick preset buttons
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+          OutlinedButton(
+            onClick = {
+              urlInput = resolvedFbUrl
+              urlError = null
+              onApplyUrl(resolvedFbUrl, selectedUa)
+            },
+            shape = RoundedCornerShape(10.dp),
+            border = BorderStroke(1.dp, Color(0xFF60A5FA)),
+            contentPadding = PaddingValues(horizontal = 6.dp),
+            modifier = Modifier
+              .weight(1f)
+              .height(48.dp)
+              .testTag("site_preset_fb_button")
+          ) {
+            Text("FB", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF93C5FD), maxLines = 1)
+          }
+
+          OutlinedButton(
+            onClick = {
+              urlInput = resolvedLtdUrl
+              urlError = null
+              onApplyUrl(resolvedLtdUrl, selectedUa)
+            },
+            shape = RoundedCornerShape(10.dp),
+            border = BorderStroke(1.dp, Color(0xFFFCA5A5)),
+            contentPadding = PaddingValues(horizontal = 6.dp),
+            modifier = Modifier
+              .weight(1f)
+              .height(48.dp)
+              .testTag("site_preset_ltd_button")
+          ) {
+            Text("Ltd", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFFFCA5A5), maxLines = 1)
+          }
+
+          OutlinedButton(
+            onClick = {
+              urlInput = URL_DESKTOP_FB
+              selectedUa = UserAgentMode.DESKTOP
+              urlError = null
+              onApplyUrl(URL_DESKTOP_FB, UserAgentMode.DESKTOP)
+            },
+            shape = RoundedCornerShape(10.dp),
+            border = BorderStroke(1.dp, Color(0xFF34D399)),
+            contentPadding = PaddingValues(horizontal = 6.dp),
+            modifier = Modifier
+              .weight(1.3f)
+              .height(48.dp)
+              .testTag("site_preset_desktop_fb_button")
+          ) {
+            Text("www.FB", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF6EE7B7), maxLines = 1)
+          }
+        }
+
+        OutlinedTextField(
+          value = urlInput,
+          onValueChange = {
+            urlInput = it
+            if (urlError != null) urlError = null
+          },
+          label = { Text("Custom Website URL", color = Color(0xFF93C5FD)) },
+          placeholder = { Text("https://example.com", color = Color(0xFF64748B)) },
+          singleLine = true,
+          isError = urlError != null,
+          supportingText = urlError?.let { msg ->
+            { Text(text = msg, color = Color(0xFFFCA5A5)) }
+          },
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+          colors = OutlinedTextFieldDefaults.colors(
+            focusedTextColor = Color.White,
+            unfocusedTextColor = Color.White,
+            focusedBorderColor = Color(0xFF38BDF8),
+            unfocusedBorderColor = Color(0xFF334155),
+            cursorColor = Color(0xFF38BDF8),
+            focusedContainerColor = Color(0xFF070D19),
+            unfocusedContainerColor = Color(0xFF070D19)
+          ),
+          shape = RoundedCornerShape(12.dp),
+          modifier = Modifier
+            .fillMaxWidth()
+            .testTag("site_dialog_url_input")
+        )
+      }
+    },
+    confirmButton = {
+      Button(
+        onClick = {
+          val normalized = normalizeHttpUrl(urlInput)
+          if (normalized == null) {
+            urlError = "Please enter a valid http/https URL"
+          } else {
+            urlError = null
+            onApplyUrl(normalized, selectedUa)
+          }
+        },
+        colors = ButtonDefaults.buttonColors(
+          containerColor = Color(0xFF0284C7),
+          contentColor = Color.White
+        ),
+        modifier = Modifier
+          .heightIn(min = 48.dp)
+          .testTag("site_dialog_apply_button")
+      ) {
+        Text("Load URL", fontWeight = FontWeight.Bold)
+      }
+    },
+    dismissButton = {
+      TextButton(
+        onClick = onDismiss,
+        colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFF94A3B8)),
+        modifier = Modifier
+          .heightIn(min = 48.dp)
+          .testTag("site_dialog_cancel_button")
+      ) {
+        Text("Cancel")
+      }
+    }
+  )
 }
 
 val KRedDark = Color(0xFFB91C1C)
