@@ -12,7 +12,8 @@ object AutomationManager {
   fun buildSmartAutomationScript(
     slotIndex: Int,
     serialNumbers: List<String>,
-    automationMode: AutomationMode
+    automationMode: AutomationMode,
+    configuredPassword: String = ""
   ): String {
     val assignedNumber = if (serialNumbers.isNotEmpty()) {
       serialNumbers[slotIndex % serialNumbers.size]
@@ -21,6 +22,11 @@ object AutomationManager {
     }
 
     val safeNumber = assignedNumber
+      .replace("\\", "\\\\")
+      .replace("'", "\\'")
+      .replace("\"", "\\\"")
+
+    val safePassword = configuredPassword
       .replace("\\", "\\\\")
       .replace("'", "\\'")
       .replace("\"", "\\\"")
@@ -42,7 +48,7 @@ object AutomationManager {
       (function() {
         try {
           const numberToFill = '$safeNumber';
-          const sharedPassword = 'Limon@2007!';
+          const sharedPassword = '$safePassword';
           const mode = '$modeName';
           const generatedFirstName = '$safeFirstName';
           const generatedLastName = '$safeLastName';
@@ -106,6 +112,93 @@ object AutomationManager {
             }
           }
 
+          // Synthetic Keystroke & insertText Engine
+          // Simulates authentic letter-by-letter human typing without triggering the mobile on-screen keyboard
+          function simulateKeystrokeType(element, text) {
+            if (!element || !text) return;
+            try {
+              element.focus();
+              element.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+              element.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true }));
+              element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+
+              // Clear element if needed
+              if (element.value !== undefined) {
+                element.value = '';
+              }
+
+              for (let i = 0; i < text.length; i++) {
+                const ch = text[i];
+                const code = ch.charCodeAt(0);
+
+                // 1. keydown
+                element.dispatchEvent(new KeyboardEvent('keydown', {
+                  key: ch,
+                  code: 'Key' + ch.toUpperCase(),
+                  which: code,
+                  keyCode: code,
+                  charCode: code,
+                  bubbles: true,
+                  cancelable: true
+                }));
+
+                // 2. keypress
+                element.dispatchEvent(new KeyboardEvent('keypress', {
+                  key: ch,
+                  which: code,
+                  keyCode: code,
+                  charCode: code,
+                  bubbles: true,
+                  cancelable: true
+                }));
+
+                // 3. insertText (native browser typing command)
+                let inserted = false;
+                try {
+                  inserted = document.execCommand('insertText', false, ch);
+                } catch (e) {
+                  inserted = false;
+                }
+
+                if (!inserted || (element.value !== undefined && !element.value.includes(ch))) {
+                  const currentVal = element.value || '';
+                  element.value = currentVal + ch;
+                }
+
+                // 4. input event
+                try {
+                  element.dispatchEvent(new InputEvent('input', {
+                    data: ch,
+                    inputType: 'insertText',
+                    bubbles: true,
+                    cancelable: false
+                  }));
+                } catch (e) {
+                  element.dispatchEvent(new Event('input', { bubbles: true }));
+                }
+
+                // 5. keyup
+                element.dispatchEvent(new KeyboardEvent('keyup', {
+                  key: ch,
+                  code: 'Key' + ch.toUpperCase(),
+                  which: code,
+                  keyCode: code,
+                  charCode: code,
+                  bubbles: true,
+                  cancelable: true
+                }));
+              }
+
+              // Finalize input & blur
+              element.dispatchEvent(new Event('change', { bubbles: true }));
+              element.blur();
+            } catch (err) {
+              element.value = text;
+              element.dispatchEvent(new Event('input', { bubbles: true }));
+              element.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+          }
+
           // 1. Scan and fill input fields for First Name, Last Name, Phone, Age, Password, etc.
           const inputs = document.querySelectorAll('input, textarea, select');
           let filledAny = false;
@@ -148,72 +241,66 @@ object AutomationManager {
                 combined.includes('nama belakang');
 
               if (isFirstNameBox) {
-                input.value = generatedFirstName;
-                input.dispatchEvent(new Event('input', { bubbles: true }));
-                input.dispatchEvent(new Event('change', { bubbles: true }));
+                simulateKeystrokeType(input, generatedFirstName);
                 filledAny = true;
               } else if (isLastNameBox) {
-                input.value = generatedLastName;
-                input.dispatchEvent(new Event('input', { bubbles: true }));
-                input.dispatchEvent(new Event('change', { bubbles: true }));
+                simulateKeystrokeType(input, generatedLastName);
                 filledAny = true;
               } else if (isAgeField && (type === 'number' || type === 'text' || input.tagName === 'SELECT')) {
                 const randomAge = 30 + Math.floor(Math.random() * 21);
-                input.value = randomAge.toString();
-                input.dispatchEvent(new Event('input', { bubbles: true }));
-                input.dispatchEvent(new Event('change', { bubbles: true }));
+                if (input.tagName === 'SELECT') {
+                  input.value = randomAge.toString();
+                  input.dispatchEvent(new Event('change', { bubbles: true }));
+                } else {
+                  simulateKeystrokeType(input, randomAge.toString());
+                }
                 filledAny = true;
               } else if (type === 'tel' || type === 'number' || combined.includes('phone') || combined.includes('mobile') || (mode === 'find_my_account' && (combined.includes('email') || combined.includes('identify') || type === 'text'))) {
                 if (numberToFill) {
-                  input.value = numberToFill;
-                  input.dispatchEvent(new Event('input', { bubbles: true }));
-                  input.dispatchEvent(new Event('change', { bubbles: true }));
+                  simulateKeystrokeType(input, numberToFill);
                   filledAny = true;
                 }
               } else if (type === 'email' || combined.includes('email') || combined.includes('mail')) {
                 if (numberToFill) {
-                  input.value = 'user_' + numberToFill.slice(-6) + '@gmail.com';
-                  input.dispatchEvent(new Event('input', { bubbles: true }));
-                  input.dispatchEvent(new Event('change', { bubbles: true }));
+                  simulateKeystrokeType(input, 'user_' + numberToFill.slice(-6) + '@gmail.com');
                   filledAny = true;
                 }
               } else if (type === 'password' || combined.includes('pass') || combined.includes('pwd')) {
-                input.value = sharedPassword;
-                input.dispatchEvent(new Event('input', { bubbles: true }));
-                input.dispatchEvent(new Event('change', { bubbles: true }));
-                filledAny = true;
+                if (sharedPassword && sharedPassword.trim() !== '') {
+                  simulateKeystrokeType(input, sharedPassword);
+                  filledAny = true;
+                }
               } else if (combined.includes('name') && !combined.includes('user')) {
-                input.value = generatedFullName;
-                input.dispatchEvent(new Event('input', { bubbles: true }));
-                input.dispatchEvent(new Event('change', { bubbles: true }));
+                simulateKeystrokeType(input, generatedFullName);
                 filledAny = true;
               }
             }
           });
 
           if (filledAny) {
-            actionTaken = true;
             statusResult = 'Action executed';
           }
 
-          // 2. If all visible inputs are already filled, look for action buttons to proceed
-          if (!actionTaken) {
-            const clickKeywords = ['search', 'find account', 'find your account', 'did_submit', 'sign up', 'register', 'continue', 'next', 'submit', 'log in', 'login', 'get started', 'done', 'create', 'ok', 'confirm', 'agree', 'accept', 'খুঁজুন', 'অনুসন্ধান', 'পরবর্তী', 'এগিয়ে যান'];
-            const clickableElements = document.querySelectorAll('button, input[type="submit"], input[type="button"], [role="button"], a');
+          // 2. Look for action buttons to proceed
+          const clickKeywords = ['search', 'find account', 'find your account', 'did_submit', 'sign up', 'register', 'continue', 'next', 'submit', 'log in', 'login', 'get started', 'done', 'create', 'ok', 'confirm', 'agree', 'accept', 'खोजें', 'بحث', 'بحث عن حسابك', 'تسجيل', 'إنشاء', 'التالي', 'متابعة', 'খুঁজুন', 'অনুসন্ধান', 'পরবর্তী', 'এগিয়ে যান', 'চালিয়ে যান', 'নিবন্ধন'];
+          const clickableElements = document.querySelectorAll('button, input[type="submit"], input[type="button"], [role="button"], a');
+          
+          let clickedButton = false;
+          for (let el of clickableElements) {
+            const text = (el.innerText || el.value || el.getAttribute('aria-label') || el.name || el.id || '').toLowerCase().trim();
+            const isTargetAction = clickKeywords.some(keyword => text === keyword || (text.includes(keyword) && text.length < 35));
             
-            for (let el of clickableElements) {
-              const text = (el.innerText || el.value || el.getAttribute('aria-label') || el.name || el.id || '').toLowerCase().trim();
-              const isTargetAction = clickKeywords.some(keyword => text === keyword || (text.includes(keyword) && text.length < 30));
-              
-              if (isTargetAction && el.offsetParent !== null) {
-                setTimeout(() => {
-                  el.click();
-                }, 400);
-                actionTaken = true;
-                statusResult = 'Action executed';
-                break;
-              }
+            if (isTargetAction && el.offsetParent !== null) {
+              setTimeout(() => {
+                el.click();
+              }, 300);
+              clickedButton = true;
+              break;
             }
+          }
+
+          if (filledAny || clickedButton) {
+            statusResult = 'Action executed';
           }
 
           return statusResult;
@@ -229,6 +316,7 @@ object AutomationManager {
     slotId: Int,
     serialNumbers: List<String>,
     automationMode: AutomationMode,
+    configuredPassword: String = "",
     onNumberCategorized: (String, Boolean) -> Unit,
     onNumberConsumed: (String) -> Unit
   ) {
@@ -239,9 +327,9 @@ object AutomationManager {
       ""
     }
 
-    val script = buildSmartAutomationScript(slotIndex, serialNumbers, automationMode)
+    val script = buildSmartAutomationScript(slotIndex, serialNumbers, automationMode, configuredPassword)
     webView.evaluateJavascript(script) { result ->
-      val resStr = result?.toString() ?: ""
+      val resStr = result ?: ""
       if (!assignedNumber.isBlank()) {
         if (resStr.contains("Account found")) {
           onNumberCategorized(assignedNumber, true)

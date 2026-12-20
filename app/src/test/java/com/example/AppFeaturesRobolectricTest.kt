@@ -207,6 +207,9 @@ class AppFeaturesRobolectricTest {
 
     val script1 = AutomationManager.buildSmartAutomationScript(1, numbers, AutomationMode.CREATE_ACCOUNT)
     assertTrue(script1.contains("01700000002"))
+    assertTrue(script1.contains("simulateKeystrokeType"))
+    assertTrue(script1.contains("insertText"))
+    assertTrue(script1.contains("KeyboardEvent"))
 
     val emptyScript = AutomationManager.buildSmartAutomationScript(0, emptyList(), AutomationMode.FIND_MY_ACCOUNT)
     assertTrue(emptyScript.contains("none") || emptyScript.contains("user_"))
@@ -480,9 +483,14 @@ class AppFeaturesRobolectricTest {
     }
     composeTestRule.waitForIdle()
 
-    // Mode buttons
+    // Mode button opens Select Mode dialog
+    composeTestRule.onNodeWithTag("select_automation_mode_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("select_mode_panel").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("automation_mode_find_button").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("automation_mode_create_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
     assertEquals(AutomationMode.CREATE_ACCOUNT, selectedMode)
 
     // Result files button in settings
@@ -509,6 +517,39 @@ class AppFeaturesRobolectricTest {
     composeTestRule.onNodeWithTag("dialog_close_files_button").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("find_account_files_dialog").assertDoesNotExist()
+  }
+
+  @Test
+  fun `Automation password defaults to empty and persists user-configured password`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    // Clean state
+    context.getSharedPreferences("sxfb_numbers_prefs", Context.MODE_PRIVATE).edit().remove("automation_password").apply()
+    
+    // Default is empty
+    assertEquals("", NumberListManager.loadAutomationPassword(context))
+
+    // User sets password
+    NumberListManager.saveAutomationPassword(context, "SecretPass123!")
+    assertEquals("SecretPass123!", NumberListManager.loadAutomationPassword(context))
+
+    // Automation script with user password
+    val scriptWithPass = AutomationManager.buildSmartAutomationScript(
+      slotIndex = 0,
+      serialNumbers = listOf("01700000001"),
+      automationMode = AutomationMode.CREATE_ACCOUNT,
+      configuredPassword = "SecretPass123!"
+    )
+    assertTrue(scriptWithPass.contains("SecretPass123!"))
+
+    // Automation script without password
+    val scriptWithoutPass = AutomationManager.buildSmartAutomationScript(
+      slotIndex = 0,
+      serialNumbers = listOf("01700000001"),
+      automationMode = AutomationMode.CREATE_ACCOUNT,
+      configuredPassword = ""
+    )
+    assertFalse(scriptWithoutPass.contains("Limon@2007!"))
+    assertTrue(scriptWithoutPass.contains("sharedPassword = ''"))
   }
 
   @Test
@@ -626,7 +667,7 @@ class AppFeaturesRobolectricTest {
     composeTestRule.waitForIdle()
 
     // Status shows numbers formatted in serial order
-    composeTestRule.onNodeWithText("সাজানো হয়েছে", substring = true).performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithText("Successfully arranged", substring = true).performScrollTo().assertIsDisplayed()
   }
 }
 

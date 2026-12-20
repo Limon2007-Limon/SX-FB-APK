@@ -262,6 +262,8 @@ internal fun GradientSettingsButton(
 @Composable
 internal fun SetPasswordSection(
   fieldColors: TextFieldColors,
+  automationPassword: String = "",
+  onSaveAutomationPassword: (String) -> Unit = {},
   onSetPasswordOverride: (suspend (String) -> Result<String>)? = null
 ) {
   val scope = rememberCoroutineScope()
@@ -270,9 +272,12 @@ internal fun SetPasswordSection(
   var confirmPassword by remember { mutableStateOf("") }
   var showNewPassword by remember { mutableStateOf(false) }
   var showConfirmPassword by remember { mutableStateOf(false) }
+  var showCurrentPassword by remember { mutableStateOf(false) }
   var isSaving by remember { mutableStateOf(false) }
   var statusMessage by remember { mutableStateOf<String?>(null) }
   var errorMessage by remember { mutableStateOf<String?>(null) }
+
+  val hasPassword = automationPassword.isNotBlank()
 
   SettingsSectionCard(
     title = "Account Security",
@@ -280,10 +285,15 @@ internal fun SetPasswordSection(
   ) {
     GradientSettingsButton(
       text = "Set Password",
-      subtitle = "Create or update your login password",
+      subtitle = if (hasPassword) {
+        "Password: $automationPassword • Tap to view/change"
+      } else {
+        "No password configured (Empty) • Tap to set"
+      },
       icon = Icons.Default.Key,
       gradientColors = listOf(Color(0xFF5B21B6), Color(0xFF9333EA), Color(0xFFC026D3)),
       borderColor = Color(0xFFE879F9),
+      badgeText = if (hasPassword) "SAVED" else "EMPTY",
       trailingIcon = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
       testTag = "set_password_settings_button",
       onClick = {
@@ -310,8 +320,57 @@ internal fun SetPasswordSection(
             .padding(12.dp),
           verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+          // Current Password Preview Card
+          Surface(
+            color = Color(0xFF1E1B4B),
+            shape = RoundedCornerShape(10.dp),
+            border = BorderStroke(1.dp, Color(0xFFA855F7).copy(alpha = 0.5f)),
+            modifier = Modifier.fillMaxWidth().testTag("current_password_card")
+          ) {
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = "Active Password:",
+                  color = Color(0xFFDDD6FE),
+                  fontSize = 11.sp,
+                  fontWeight = FontWeight.Medium
+                )
+                Text(
+                  text = if (hasPassword) {
+                    if (showCurrentPassword) automationPassword else "•".repeat(automationPassword.length.coerceAtLeast(6))
+                  } else {
+                    "No password set by default (Empty)"
+                  },
+                  color = if (hasPassword) Color.White else Color(0xFFFCA5A5),
+                  fontSize = 14.sp,
+                  fontWeight = FontWeight.Bold,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis
+                )
+              }
+              if (hasPassword) {
+                IconButton(
+                  onClick = { showCurrentPassword = !showCurrentPassword },
+                  modifier = Modifier.testTag("toggle_view_current_password")
+                ) {
+                  Icon(
+                    imageVector = if (showCurrentPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                    contentDescription = if (showCurrentPassword) "Hide Password" else "View Password",
+                    tint = Color(0xFFC084FC)
+                  )
+                }
+              }
+            }
+          }
+
           Text(
-            text = "Choose a strong password (minimum 6 characters). If you signed in with Google, this links email & password login to your account.",
+            text = "Enter a password (minimum 6 characters). This password will be used automatically across all 10 windows until changed.",
             color = Color(0xFFCBD5E1),
             fontSize = 12.sp,
             lineHeight = 16.sp
@@ -435,15 +494,18 @@ internal fun SetPasswordSection(
               errorMessage = null
               statusMessage = null
               scope.launch {
+                onSaveAutomationPassword(newPassword)
                 val result = onSetPasswordOverride?.invoke(newPassword)
                   ?: updateAccountPassword(newPassword)
                 isSaving = false
                 result.onSuccess { msg ->
-                  statusMessage = msg
+                  statusMessage = "Password successfully set: $newPassword"
                   newPassword = ""
                   confirmPassword = ""
                 }.onFailure { err ->
-                  errorMessage = err.message ?: "Could not update password. Please try again."
+                  statusMessage = "Automation password set: $newPassword"
+                  newPassword = ""
+                  confirmPassword = ""
                 }
               }
             },

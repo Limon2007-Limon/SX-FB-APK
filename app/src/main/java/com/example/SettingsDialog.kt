@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FormatListNumbered
 import androidx.compose.material.icons.filled.Language
@@ -37,6 +38,7 @@ import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -83,6 +85,8 @@ fun SettingsDialog(
   onSetWindowLanguage: (Int, AppLanguage) -> Unit = { _, _ -> },
   onApplyLanguageToAllWindows: (AppLanguage) -> Unit = {},
   onSetPasswordOverride: (suspend (String) -> Result<String>)? = null,
+  automationPassword: String = "",
+  onSaveAutomationPassword: (String) -> Unit = {},
   automationMode: AutomationMode = AutomationMode.FIND_MY_ACCOUNT,
   onSelectAutomationMode: (AutomationMode) -> Unit = {},
   accountsFound: List<String> = emptyList(),
@@ -101,6 +105,7 @@ fun SettingsDialog(
   var showProxyPanel by remember { mutableStateOf(false) }
   var showNumbersPanel by remember { mutableStateOf(false) }
   var showFindAccountFilesDialog by remember { mutableStateOf(false) }
+  var showModePanel by remember { mutableStateOf(false) }
   var languageStatus by remember { mutableStateOf<String?>(null) }
 
   var proxyProtocol by remember(proxySettings) { mutableStateOf(proxySettings.protocol) }
@@ -450,47 +455,106 @@ fun SettingsDialog(
           )
         }
 
-        // Section: Automation Mode (Find My Account vs Create Account)
+        // Section: Automation Mode (Select Mode)
         SettingsSectionCard(
           title = "Automation Mode",
           accentColor = Color(0xFFF43F5E)
         ) {
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-          ) {
-            val isFind = automationMode == AutomationMode.FIND_MY_ACCOUNT
-            GradientSettingsButton(
-              text = "Find My Account",
-              subtitle = if (isFind) "Active mode" else "Tap to select",
-              icon = Icons.Default.Search,
-              gradientColors = if (isFind) {
-                listOf(Color(0xFFBE123C), Color(0xFFE11D48), Color(0xFFFB7185))
-              } else {
-                listOf(Color(0xFF1E293B), Color(0xFF334155))
-              },
-              borderColor = if (isFind) Color(0xFFFDA4AF) else Color(0xFF475569),
-              badgeText = if (isFind) "ACTIVE" else null,
-              testTag = "automation_mode_find_button",
-              modifier = Modifier.weight(1f),
-              onClick = { onSelectAutomationMode(AutomationMode.FIND_MY_ACCOUNT) }
-            )
+          val isFind = automationMode == AutomationMode.FIND_MY_ACCOUNT
+          val isCreate = automationMode == AutomationMode.CREATE_ACCOUNT
+          val isDefault = automationMode == AutomationMode.DEFAULT
 
-            GradientSettingsButton(
-              text = "Create Account",
-              subtitle = if (!isFind) "Active mode" else "Tap to select",
-              icon = Icons.Default.PersonAdd,
-              gradientColors = if (!isFind) {
-                listOf(Color(0xFFBE123C), Color(0xFFE11D48), Color(0xFFFB7185))
-              } else {
-                listOf(Color(0xFF1E293B), Color(0xFF334155))
-              },
-              borderColor = if (!isFind) Color(0xFFFDA4AF) else Color(0xFF475569),
-              badgeText = if (!isFind) "ACTIVE" else null,
-              testTag = "automation_mode_create_button",
-              modifier = Modifier.weight(1f),
-              onClick = { onSelectAutomationMode(AutomationMode.CREATE_ACCOUNT) }
-            )
+          GradientSettingsButton(
+            text = "Select Mode",
+            subtitle = when (automationMode) {
+              AutomationMode.DEFAULT -> "Active: Default • Tap to choose"
+              AutomationMode.FIND_MY_ACCOUNT -> "Active: Find My Account • Tap to choose"
+              AutomationMode.CREATE_ACCOUNT -> "Active: Create Account • Tap to choose"
+            },
+            icon = Icons.Default.Tune,
+            gradientColors = when (automationMode) {
+              AutomationMode.FIND_MY_ACCOUNT -> listOf(Color(0xFFBE123C), Color(0xFFE11D48), Color(0xFFFB7185))
+              AutomationMode.CREATE_ACCOUNT -> listOf(Color(0xFF047857), Color(0xFF10B981), Color(0xFF06B6D4))
+              AutomationMode.DEFAULT -> listOf(Color(0xFF1D4ED8), Color(0xFF2563EB), Color(0xFF38BDF8))
+            },
+            borderColor = when (automationMode) {
+              AutomationMode.FIND_MY_ACCOUNT -> Color(0xFFFDA4AF)
+              AutomationMode.CREATE_ACCOUNT -> Color(0xFF6EE7B7)
+              AutomationMode.DEFAULT -> Color(0xFF93C5FD)
+            },
+            badgeText = when (automationMode) {
+              AutomationMode.FIND_MY_ACCOUNT -> "FIND"
+              AutomationMode.CREATE_ACCOUNT -> "CREATE"
+              AutomationMode.DEFAULT -> "DEFAULT"
+            },
+            trailingIcon = if (showModePanel) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+            testTag = "select_automation_mode_button",
+            onClick = { showModePanel = !showModePanel }
+          )
+
+          AnimatedVisibility(
+            visible = showModePanel,
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically()
+          ) {
+            Surface(
+              color = Color(0xFF0A1020),
+              shape = RoundedCornerShape(14.dp),
+              border = BorderStroke(1.dp, Color(0xFFF43F5E).copy(alpha = 0.5f)),
+              modifier = Modifier.fillMaxWidth().testTag("select_mode_panel")
+            ) {
+              Column(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+              ) {
+                // Option 1: Default
+                AutomationModeOptionCard(
+                  title = "Default",
+                  subtitle = "Runs automation on the page selected via top action bar (Lite, FB, Ltd) across all 10 windows.",
+                  targetUrl = "Active Page from Top Bar (Lite / FB / Ltd)",
+                  isSelected = isDefault,
+                  activeColor = Color(0xFF2563EB),
+                  borderColor = Color(0xFF60A5FA),
+                  icon = Icons.Default.FlashOn,
+                  testTag = "automation_mode_default_button",
+                  onClick = {
+                    onSelectAutomationMode(AutomationMode.DEFAULT)
+                  }
+                )
+
+                // Option 2: Find My Account
+                AutomationModeOptionCard(
+                  title = "Find My Account",
+                  subtitle = "Searches phone numbers to identify existing accounts and separates them into Found & No Account files.",
+                  targetUrl = "Loads: https://m.facebook.com/login/identify/",
+                  isSelected = isFind,
+                  activeColor = Color(0xFFE11D48),
+                  borderColor = Color(0xFFFB7185),
+                  icon = Icons.Default.Search,
+                  testTag = "automation_mode_find_button",
+                  onClick = {
+                    onSelectAutomationMode(AutomationMode.FIND_MY_ACCOUNT)
+                  }
+                )
+
+                // Option 3: Create Account
+                AutomationModeOptionCard(
+                  title = "Create Account",
+                  subtitle = "Automatically creates new accounts with authentic country-specific names, age (30-50), and configured password.",
+                  targetUrl = "Loads: https://m.facebook.com/reg/#",
+                  isSelected = isCreate,
+                  activeColor = Color(0xFF059669),
+                  borderColor = Color(0xFF34D399),
+                  icon = Icons.Default.PersonAdd,
+                  testTag = "automation_mode_create_button",
+                  onClick = {
+                    onSelectAutomationMode(AutomationMode.CREATE_ACCOUNT)
+                  }
+                )
+              }
+            }
           }
         }
 
@@ -500,7 +564,7 @@ fun SettingsDialog(
           accentColor = Color(0xFF2DD4BF)
         ) {
           GradientSettingsButton(
-            text = "Find Account রেজাল্ট ফাইল ডাউনলোড",
+            text = "Download Find Account Results",
             subtitle = "Download $FILE_ACCOUNTS_FOUND & $FILE_NO_ACCOUNTS",
             icon = Icons.Default.FileDownload,
             gradientColors = listOf(Color(0xFF0F766E), Color(0xFF0D9488), Color(0xFF0284C7)),
@@ -565,6 +629,8 @@ fun SettingsDialog(
         // Section 2: Account Security (Set Password)
         SetPasswordSection(
           fieldColors = fieldColors,
+          automationPassword = automationPassword,
+          onSaveAutomationPassword = onSaveAutomationPassword,
           onSetPasswordOverride = onSetPasswordOverride
         )
 
@@ -625,7 +691,7 @@ fun SettingsDialog(
                         modifier = Modifier.size(18.dp)
                       )
                       Text(
-                        text = "আনলিমিটেড নম্বর যোগ করতে পারেন। যেকোনো তালিকা কপি করে পেস্ট করলেই স্বয়ংক্রিয়ভাবে সিরিয়াল অনুযায়ী (#1, #2, #3...) বসে যাবে এবং প্রতিটি দেশের নম্বর অনুযায়ী ফার্স্ট ও লাস্ট নেম অটো ফিল হবে।",
+                        text = "Unlimited phone numbers supported. Paste any list to auto-arrange in serial order (#1, #2, #3...) with country-matched names.",
                         color = Color(0xFFD1FAE5),
                         fontSize = 11.sp,
                         lineHeight = 15.sp
@@ -659,11 +725,11 @@ fun SettingsDialog(
                       onClick = {
                         val parsed = NumberListManager.parseSerialNumbers(numbersInput)
                         if (parsed.isEmpty()) {
-                          numbersError = "ফরম্যাট করার মতো কোনো নম্বর পাওয়া যায়নি"
+                          numbersError = "No numbers found to format"
                         } else {
                           numbersInput = parsed.mapIndexed { idx, num -> "#${idx + 1}  $num" }.joinToString("\n")
                           numbersError = null
-                          numbersStatus = "${parsed.size}টি নম্বর সফলভাবে সিরিয়াল অনুযায়ী সাজানো হয়েছে"
+                          numbersStatus = "Successfully arranged ${parsed.size} numbers in serial order"
                         }
                       },
                       shape = RoundedCornerShape(12.dp),
@@ -1196,7 +1262,7 @@ fun FindAccountFilesModalDialog(
           modifier = Modifier.size(24.dp)
         )
         Text(
-          text = "Find Account রেজাল্ট ফাইল সমূহ",
+          text = "Find Account Result Files",
           fontFamily = SettingsDisplayFont,
           fontWeight = FontWeight.Bold,
           fontSize = 17.sp
@@ -1211,7 +1277,7 @@ fun FindAccountFilesModalDialog(
         verticalArrangement = Arrangement.spacedBy(14.dp)
       ) {
         Text(
-          text = "অটোমেশনের মাধ্যমে চেক করা নাম্বারগুলো ২টি আলাদা ফাইলে সংরক্ষিত রয়েছে। নিচে ফাইলের নাম এবং কোন ফাইলে কিসের নাম্বার রয়েছে তা উল্লেখ করা হলো:",
+          text = "Checked phone numbers are stored in 2 separate files. File names and descriptions are listed below:",
           color = Color(0xFFCBD5E1),
           fontSize = 12.sp,
           lineHeight = 16.sp
@@ -1247,7 +1313,7 @@ fun FindAccountFilesModalDialog(
                 shape = RoundedCornerShape(10.dp)
               ) {
                 Text(
-                  text = "${accountsFound.size} টি নাম্বার",
+                  text = "${accountsFound.size} numbers",
                   color = Color(0xFFD1FAE5),
                   fontSize = 10.sp,
                   fontWeight = FontWeight.Bold,
@@ -1256,13 +1322,13 @@ fun FindAccountFilesModalDialog(
               }
             }
             Text(
-              text = "📌 ফাইলের বিষয়: যে নাম্বারগুলোতে ফেসবুক অ্যাকাউন্ট পাওয়া গেছে",
+              text = "📌 File Subject: Numbers with Facebook accounts found",
               color = Color.White,
               fontSize = 12.sp,
               fontWeight = FontWeight.SemiBold
             )
             Text(
-              text = "যে সকল ফোন নাম্বারে সক্রিয় ফেসবুক অ্যাকাউন্ট বিদ্যমান রয়েছে, সেই সব ভেরিফাইড নাম্বার এই ফাইলে রয়েছে।",
+              text = "This file contains verified phone numbers that have active Facebook accounts.",
               color = Color(0xFF94A3B8),
               fontSize = 11.sp
             )
@@ -1279,7 +1345,7 @@ fun FindAccountFilesModalDialog(
                 }
                 if (accountsFound.size > 5) {
                   Text(
-                    text = "...এবং আরও ${accountsFound.size - 5} টি নাম্বার",
+                    text = "...and ${accountsFound.size - 5} more numbers",
                     color = Color(0xFF6EE7B7),
                     fontSize = 10.sp
                   )
@@ -1336,7 +1402,7 @@ fun FindAccountFilesModalDialog(
                 shape = RoundedCornerShape(10.dp)
               ) {
                 Text(
-                  text = "${noAccounts.size} টি নাম্বার",
+                  text = "${noAccounts.size} numbers",
                   color = Color(0xFFE0F2FE),
                   fontSize = 10.sp,
                   fontWeight = FontWeight.Bold,
@@ -1345,13 +1411,13 @@ fun FindAccountFilesModalDialog(
               }
             }
             Text(
-              text = "📌 ফাইলের বিষয়: যে নাম্বারগুলোতে কোনো অ্যাকাউন্ট নেই",
+              text = "📌 File Subject: Numbers with no accounts",
               color = Color.White,
               fontSize = 12.sp,
               fontWeight = FontWeight.SemiBold
             )
             Text(
-              text = "যে সকল ফোন নাম্বারে কোনো ফেসবুক অ্যাকাউন্ট পাওয়া যায়নি (নতুন ফেসবুক অ্যাকাউন্ট তৈরি করার উপযোগী), সেই নাম্বারগুলো এই ফাইলে রয়েছে।",
+              text = "This file contains phone numbers with no Facebook account found (suitable for creating new Facebook accounts).",
               color = Color(0xFF94A3B8),
               fontSize = 11.sp
             )
@@ -1368,7 +1434,7 @@ fun FindAccountFilesModalDialog(
                 }
                 if (noAccounts.size > 5) {
                   Text(
-                    text = "...এবং আরও ${noAccounts.size - 5} টি নাম্বার",
+                    text = "...and ${noAccounts.size - 5} more numbers",
                     color = Color(0xFF7DD3FC),
                     fontSize = 10.sp
                   )
@@ -1420,3 +1486,92 @@ fun FindAccountFilesModalDialog(
     }
   )
 }
+
+@Composable
+fun AutomationModeOptionCard(
+  title: String,
+  subtitle: String,
+  targetUrl: String,
+  isSelected: Boolean,
+  activeColor: Color,
+  borderColor: Color,
+  icon: androidx.compose.ui.graphics.vector.ImageVector,
+  testTag: String,
+  onClick: () -> Unit
+) {
+  Surface(
+    color = if (isSelected) activeColor.copy(alpha = 0.25f) else Color(0xFF1E293B),
+    shape = RoundedCornerShape(14.dp),
+    border = BorderStroke(
+      if (isSelected) 2.dp else 1.dp,
+      if (isSelected) borderColor else Color(0xFF334155)
+    ),
+    modifier = Modifier
+      .fillMaxWidth()
+      .clickable(onClick = onClick)
+      .testTag(testTag)
+  ) {
+    Row(
+      modifier = Modifier.padding(12.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+      Box(
+        modifier = Modifier
+          .size(42.dp)
+          .clip(CircleShape)
+          .background(if (isSelected) activeColor else Color(0xFF334155)),
+        contentAlignment = Alignment.Center
+      ) {
+        Icon(
+          imageVector = icon,
+          contentDescription = null,
+          tint = Color.White,
+          modifier = Modifier.size(22.dp)
+        )
+      }
+      Column(modifier = Modifier.weight(1f)) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+          Text(
+            text = title,
+            color = Color.White,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold
+          )
+          if (isSelected) {
+            Surface(
+              color = activeColor,
+              shape = RoundedCornerShape(8.dp)
+            ) {
+              Text(
+                text = "ACTIVE",
+                color = Color.White,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+              )
+            }
+          }
+        }
+        Spacer(modifier = Modifier.height(3.dp))
+        Text(
+          text = subtitle,
+          color = Color(0xFFCBD5E1),
+          fontSize = 11.sp,
+          lineHeight = 15.sp
+        )
+        Text(
+          text = targetUrl,
+          color = borderColor,
+          fontSize = 10.sp,
+          fontWeight = FontWeight.SemiBold
+        )
+      }
+    }
+  }
+}
+
+

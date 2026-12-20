@@ -61,6 +61,7 @@ internal const val URL_FB = "https://m.facebook.com/reg/"
 internal const val URL_LTD =
   "https://limited.facebook.com/reg/?cid=103&wtsid=rdr_0P6bOVWb9jKaNlS27&refsrc=deprecated&_rdr"
 internal const val URL_FIND_ACCOUNT = "https://m.facebook.com/login/identify/"
+internal const val URL_CREATE_ACCOUNT = "https://m.facebook.com/reg/#"
 
 enum class PageMode(val url: String, val buttonLabel: String) {
   INITIAL_LITE(URL_FB, "Lite"),
@@ -155,6 +156,9 @@ fun ControlPanelScreen(
   var automationMode by remember { mutableStateOf(NumberListManager.loadAutomationMode(context)) }
   var accountsFound by remember { mutableStateOf(NumberListManager.loadAccountsFound(context)) }
   var noAccounts by remember { mutableStateOf(NumberListManager.loadNoAccounts(context)) }
+  var automationPassword by remember {
+    mutableStateOf(NumberListManager.loadAutomationPassword(context))
+  }
   var activeLanguage by remember { mutableStateOf(LanguageManager.loadSavedLanguage(context)) }
   var slotLanguages by remember {
     mutableStateOf(LanguageManager.loadSlotLanguages(context, activeLanguage))
@@ -413,31 +417,22 @@ fun ControlPanelScreen(
       },
       activeLanguage = activeLanguage,
       slotLanguages = slotLanguages,
+      automationPassword = automationPassword,
+      onSaveAutomationPassword = { pwd ->
+        automationPassword = pwd
+        NumberListManager.saveAutomationPassword(context, pwd)
+      },
       automationMode = automationMode,
       onSelectAutomationMode = { mode ->
         automationMode = mode
         NumberListManager.saveAutomationMode(context, mode)
-        if (mode == AutomationMode.FIND_MY_ACCOUNT) {
-          if (activeUrl == resolvedFbUrl || activeUrl == resolvedLtdUrl || activeUrl == URL_FB) {
-            activeUrl = URL_FIND_ACCOUNT
-            for (i in 1..10) {
-              val idx = i - 1
-              slots[idx] = slots[idx].copy(status = "Loading...", isRunning = true)
-              webViews[i]?.let { webView ->
-                loadUrlWithLanguage(webView, URL_FIND_ACCOUNT, slotLanguages[i] ?: activeLanguage)
-              }
-            }
-          }
-        } else if (mode == AutomationMode.CREATE_ACCOUNT) {
-          if (activeUrl == URL_FIND_ACCOUNT) {
-            activeUrl = resolvedFbUrl
-            for (i in 1..10) {
-              val idx = i - 1
-              slots[idx] = slots[idx].copy(status = "Loading...", isRunning = true)
-              webViews[i]?.let { webView ->
-                loadUrlWithLanguage(webView, resolvedFbUrl, slotLanguages[i] ?: activeLanguage)
-              }
-            }
+        val targetUrl = if (mode == AutomationMode.FIND_MY_ACCOUNT) URL_FIND_ACCOUNT else URL_CREATE_ACCOUNT
+        activeUrl = targetUrl
+        for (i in 1..10) {
+          val idx = i - 1
+          slots[idx] = slots[idx].copy(status = "Loading...", isRunning = true)
+          webViews[i]?.let { webView ->
+            loadUrlWithLanguage(webView, targetUrl, slotLanguages[i] ?: activeLanguage)
           }
         }
         scope.launch { snackbarHostState.showSnackbar("Automation mode: ${mode.label}") }
@@ -718,12 +713,22 @@ fun ControlPanelScreen(
             textColor = Color(0xFFFACC15),
             modifier = Modifier.weight(1f).padding(horizontal = 4.dp).testTag("start_button"),
             onClick = {
-              if (automationMode == AutomationMode.FIND_MY_ACCOUNT && activeUrl != URL_FIND_ACCOUNT) {
-                activeUrl = URL_FIND_ACCOUNT
+              val targetUrl = when (automationMode) {
+                AutomationMode.FIND_MY_ACCOUNT -> URL_FIND_ACCOUNT
+                AutomationMode.CREATE_ACCOUNT -> URL_CREATE_ACCOUNT
+                AutomationMode.DEFAULT -> if (currentMode == PageMode.LTD) resolvedLtdUrl else resolvedFbUrl
+              }
+              if (activeUrl != targetUrl) {
+                activeUrl = targetUrl
                 for (i in 1..10) {
                   webViews[i]?.let { webView ->
-                    loadUrlWithLanguage(webView, URL_FIND_ACCOUNT, slotLanguages[i] ?: activeLanguage)
+                    loadUrlWithLanguage(webView, targetUrl, slotLanguages[i] ?: activeLanguage)
                   }
+                }
+              }
+              if (automationMode == AutomationMode.CREATE_ACCOUNT && automationPassword.isBlank()) {
+                scope.launch {
+                  snackbarHostState.showSnackbar("Warning: Password is empty. Please configure password in Settings > Set Password.")
                 }
               }
               for (i in slots.indices) {
@@ -737,6 +742,7 @@ fun ControlPanelScreen(
                   kotlinx.coroutines.delay(1200)
                   val currentNumbers = serialNumbers
                   val currentMode = automationMode
+                  val currentPassword = automationPassword
                   for (i in slots.indices) {
                     val slotId = i + 1
                     webViews[slotId]?.let { webView ->
@@ -745,6 +751,7 @@ fun ControlPanelScreen(
                         slotId = slotId,
                         serialNumbers = currentNumbers,
                         automationMode = currentMode,
+                        configuredPassword = currentPassword,
                         onNumberCategorized = { num, hasAccount ->
                           if (hasAccount) {
                             NumberListManager.addAccountFound(context, num)
@@ -807,7 +814,19 @@ fun ControlPanelScreen(
             borderColor = Color(0xFFFCA5A5),
             modifier = Modifier.weight(1f).padding(start = 4.dp).testTag("clear_button"),
             onClick = {
-              showClearConfirmDialog = true
+              clearAllAppData(context) {
+                scope.launch {
+                  for (i in 1..10) {
+                    val idx = i - 1
+                    slots[idx] = slots[idx].copy(status = "Loading...", isRunning = false)
+                    webViews[i]?.let { webView ->
+                      clearWebViewData(webView)
+                      loadUrlWithLanguage(webView, activeUrl, slotLanguages[i] ?: activeLanguage)
+                    }
+                  }
+                  snackbarHostState.showSnackbar("All 10 windows sessions & data cleared successfully")
+                }
+              }
             }
           )
         }

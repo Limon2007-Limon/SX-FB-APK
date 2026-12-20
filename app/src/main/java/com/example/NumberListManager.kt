@@ -8,6 +8,7 @@ import java.io.InputStreamReader
 private const val PREFS_NUMBERS = "sxfb_numbers_prefs"
 private const val KEY_NUMBERS = "serial_numbers"
 private const val KEY_AUTOMATION_MODE = "automation_mode"
+private const val KEY_AUTOMATION_PASSWORD = "automation_password"
 private const val KEY_ACCOUNTS_FOUND = "accounts_found"
 private const val KEY_NO_ACCOUNTS = "no_accounts"
 
@@ -15,12 +16,13 @@ const val FILE_ACCOUNTS_FOUND = "facebook_accounts_found.txt"
 const val FILE_NO_ACCOUNTS = "facebook_no_accounts.txt"
 
 enum class AutomationMode(val id: String, val label: String, val description: String) {
+  DEFAULT("default", "Default", "Runs automation on the page selected via top action bar (Lite, FB, Ltd)"),
   FIND_MY_ACCOUNT("find_my_account", "Find My Account", "Searches if phone number has an existing account"),
   CREATE_ACCOUNT("create_account", "Create Account", "Creates a new account if none exists");
 
   companion object {
     fun fromId(id: String?): AutomationMode {
-      return entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: FIND_MY_ACCOUNT
+      return entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: DEFAULT
     }
   }
 }
@@ -47,13 +49,24 @@ object NumberListManager {
 
   fun loadAutomationMode(context: Context): AutomationMode {
     val prefs = context.getSharedPreferences(PREFS_NUMBERS, Context.MODE_PRIVATE)
-    val id = prefs.getString(KEY_AUTOMATION_MODE, AutomationMode.FIND_MY_ACCOUNT.id)
+    val id = prefs.getString(KEY_AUTOMATION_MODE, AutomationMode.DEFAULT.id)
     return AutomationMode.fromId(id)
   }
 
   fun saveAutomationMode(context: Context, mode: AutomationMode) {
     context.getSharedPreferences(PREFS_NUMBERS, Context.MODE_PRIVATE).edit()
       .putString(KEY_AUTOMATION_MODE, mode.id)
+      .apply()
+  }
+
+  fun loadAutomationPassword(context: Context): String {
+    val prefs = context.getSharedPreferences(PREFS_NUMBERS, Context.MODE_PRIVATE)
+    return prefs.getString(KEY_AUTOMATION_PASSWORD, "") ?: ""
+  }
+
+  fun saveAutomationPassword(context: Context, password: String) {
+    context.getSharedPreferences(PREFS_NUMBERS, Context.MODE_PRIVATE).edit()
+      .putString(KEY_AUTOMATION_PASSWORD, password)
       .apply()
   }
 
