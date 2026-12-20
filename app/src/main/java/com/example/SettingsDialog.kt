@@ -1,5 +1,6 @@
 package com.example
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -27,10 +28,13 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FormatListNumbered
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.UploadFile
@@ -79,6 +83,13 @@ fun SettingsDialog(
   onSetWindowLanguage: (Int, AppLanguage) -> Unit = { _, _ -> },
   onApplyLanguageToAllWindows: (AppLanguage) -> Unit = {},
   onSetPasswordOverride: (suspend (String) -> Result<String>)? = null,
+  automationMode: AutomationMode = AutomationMode.FIND_MY_ACCOUNT,
+  onSelectAutomationMode: (AutomationMode) -> Unit = {},
+  accountsFound: List<String> = emptyList(),
+  noAccounts: List<String> = emptyList(),
+  onExportAccountsFound: (Uri) -> Unit = {},
+  onExportNoAccounts: (Uri) -> Unit = {},
+  onClearResults: () -> Unit = {},
   onDismiss: () -> Unit
 ) {
   BackHandler(onBack = onDismiss)
@@ -89,6 +100,7 @@ fun SettingsDialog(
   var urlError by remember { mutableStateOf<String?>(null) }
   var showProxyPanel by remember { mutableStateOf(false) }
   var showNumbersPanel by remember { mutableStateOf(false) }
+  var showFindAccountFilesDialog by remember { mutableStateOf(false) }
   var languageStatus by remember { mutableStateOf<String?>(null) }
 
   var proxyProtocol by remember(proxySettings) { mutableStateOf(proxySettings.protocol) }
@@ -126,6 +138,40 @@ fun SettingsDialog(
         numbersStatus = null
       }
     }
+  }
+
+  var pendingExportType by remember { mutableStateOf<String?>(null) }
+  val exportLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.CreateDocument("text/plain")
+  ) { uri ->
+    if (uri != null) {
+      val type = pendingExportType
+      if (type == "found") {
+        onExportAccountsFound(uri)
+        numbersStatus = "Exported $FILE_ACCOUNTS_FOUND (${accountsFound.size} numbers)"
+      } else if (type == "no_account") {
+        onExportNoAccounts(uri)
+        numbersStatus = "Exported $FILE_NO_ACCOUNTS (${noAccounts.size} numbers)"
+      }
+    }
+    pendingExportType = null
+  }
+
+  if (showFindAccountFilesDialog) {
+    FindAccountFilesModalDialog(
+      accountsFound = accountsFound,
+      noAccounts = noAccounts,
+      onDownloadAccountsFound = {
+        pendingExportType = "found"
+        exportLauncher.launch(FILE_ACCOUNTS_FOUND)
+      },
+      onDownloadNoAccounts = {
+        pendingExportType = "no_account"
+        exportLauncher.launch(FILE_NO_ACCOUNTS)
+      },
+      onClearResults = onClearResults,
+      onDismiss = { showFindAccountFilesDialog = false }
+    )
   }
 
   val isDesktopMode = userAgentMode == UserAgentMode.DESKTOP
@@ -404,13 +450,125 @@ fun SettingsDialog(
           )
         }
 
+        // Section: Automation Mode (Find My Account vs Create Account)
+        SettingsSectionCard(
+          title = "Automation Mode",
+          accentColor = Color(0xFFF43F5E)
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+          ) {
+            val isFind = automationMode == AutomationMode.FIND_MY_ACCOUNT
+            GradientSettingsButton(
+              text = "Find My Account",
+              subtitle = if (isFind) "Active mode" else "Tap to select",
+              icon = Icons.Default.Search,
+              gradientColors = if (isFind) {
+                listOf(Color(0xFFBE123C), Color(0xFFE11D48), Color(0xFFFB7185))
+              } else {
+                listOf(Color(0xFF1E293B), Color(0xFF334155))
+              },
+              borderColor = if (isFind) Color(0xFFFDA4AF) else Color(0xFF475569),
+              badgeText = if (isFind) "ACTIVE" else null,
+              testTag = "automation_mode_find_button",
+              modifier = Modifier.weight(1f),
+              onClick = { onSelectAutomationMode(AutomationMode.FIND_MY_ACCOUNT) }
+            )
+
+            GradientSettingsButton(
+              text = "Create Account",
+              subtitle = if (!isFind) "Active mode" else "Tap to select",
+              icon = Icons.Default.PersonAdd,
+              gradientColors = if (!isFind) {
+                listOf(Color(0xFFBE123C), Color(0xFFE11D48), Color(0xFFFB7185))
+              } else {
+                listOf(Color(0xFF1E293B), Color(0xFF334155))
+              },
+              borderColor = if (!isFind) Color(0xFFFDA4AF) else Color(0xFF475569),
+              badgeText = if (!isFind) "ACTIVE" else null,
+              testTag = "automation_mode_create_button",
+              modifier = Modifier.weight(1f),
+              onClick = { onSelectAutomationMode(AutomationMode.CREATE_ACCOUNT) }
+            )
+          }
+        }
+
+        // Section: Find Account Results & Export
+        SettingsSectionCard(
+          title = "Find Account Results & Export",
+          accentColor = Color(0xFF2DD4BF)
+        ) {
+          GradientSettingsButton(
+            text = "Find Account রেজাল্ট ফাইল ডাউনলোড",
+            subtitle = "Download $FILE_ACCOUNTS_FOUND & $FILE_NO_ACCOUNTS",
+            icon = Icons.Default.FileDownload,
+            gradientColors = listOf(Color(0xFF0F766E), Color(0xFF0D9488), Color(0xFF0284C7)),
+            borderColor = Color(0xFF2DD4BF),
+            badgeText = "${accountsFound.size + noAccounts.size} Saved",
+            testTag = "find_account_results_button",
+            onClick = { showFindAccountFilesDialog = true }
+          )
+
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+          ) {
+            OutlinedButton(
+              onClick = {
+                pendingExportType = "found"
+                exportLauncher.launch(FILE_ACCOUNTS_FOUND)
+              },
+              shape = RoundedCornerShape(12.dp),
+              border = BorderStroke(1.dp, Color(0xFF34D399)),
+              colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF6EE7B7)),
+              modifier = Modifier
+                .weight(1f)
+                .height(48.dp)
+                .testTag("download_accounts_found_button")
+            ) {
+              Text(
+                text = "Accounts Found (${accountsFound.size})",
+                fontFamily = SettingsButtonFont,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+              )
+            }
+
+            OutlinedButton(
+              onClick = {
+                pendingExportType = "no_account"
+                exportLauncher.launch(FILE_NO_ACCOUNTS)
+              },
+              shape = RoundedCornerShape(12.dp),
+              border = BorderStroke(1.dp, Color(0xFF38BDF8)),
+              colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF7DD3FC)),
+              modifier = Modifier
+                .weight(1f)
+                .height(48.dp)
+                .testTag("download_no_accounts_button")
+            ) {
+              Text(
+                text = "No Accounts (${noAccounts.size})",
+                fontFamily = SettingsButtonFont,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+              )
+            }
+          }
+        }
+
         // Section 2: Account Security (Set Password)
         SetPasswordSection(
           fieldColors = fieldColors,
           onSetPasswordOverride = onSetPasswordOverride
         )
 
-        // Section 3: Numbers List
+        // Section 3: Numbers List & Manager
         if (numbersFeatureEnabled) {
           SettingsSectionCard(
             title = "Numbers Manager",
@@ -418,7 +576,7 @@ fun SettingsDialog(
           ) {
             GradientSettingsButton(
               text = "Numbers List",
-              subtitle = "Manage & import serial phone numbers",
+              subtitle = "Unlimited serial numbers & country auto-fill",
               icon = Icons.Default.FormatListNumbered,
               gradientColors = if (serialNumbers.isNotEmpty()) {
                 listOf(Color(0xFF047857), Color(0xFF0D9488), Color(0xFF06B6D4))
@@ -426,7 +584,7 @@ fun SettingsDialog(
                 listOf(Color(0xFF0F766E), Color(0xFF0E7490))
               },
               borderColor = Color(0xFF5EEAD4),
-              badgeText = "${serialNumbers.size}",
+              badgeText = if (serialNumbers.isNotEmpty()) "${serialNumbers.size} (Unlimited)" else "0",
               trailingIcon = if (showNumbersPanel) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
               testTag = "numbers_settings_button",
               onClick = { showNumbersPanel = !showNumbersPanel }
@@ -449,11 +607,31 @@ fun SettingsDialog(
                     .padding(12.dp),
                   verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                  Text(
-                    text = "Enter one number per line (serial order) or import a .txt / .csv file.",
-                    color = Color(0xFF94A3B8),
-                    fontSize = 12.sp
-                  )
+                  Surface(
+                    color = Color(0xFF064E3B).copy(alpha = 0.5f),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, Color(0xFF34D399).copy(alpha = 0.4f)),
+                    modifier = Modifier.fillMaxWidth()
+                  ) {
+                    Row(
+                      modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                      Icon(
+                        imageVector = Icons.Default.CheckCircle,
+                        contentDescription = null,
+                        tint = Color(0xFF6EE7B7),
+                        modifier = Modifier.size(18.dp)
+                      )
+                      Text(
+                        text = "আনলিমিটেড নম্বর যোগ করতে পারেন। যেকোনো তালিকা কপি করে পেস্ট করলেই স্বয়ংক্রিয়ভাবে সিরিয়াল অনুযায়ী (#1, #2, #3...) বসে যাবে এবং প্রতিটি দেশের নম্বর অনুযায়ী ফার্স্ট ও লাস্ট নেম অটো ফিল হবে।",
+                        color = Color(0xFFD1FAE5),
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp
+                      )
+                    }
+                  }
 
                   OutlinedTextField(
                     value = numbersInput,
@@ -462,10 +640,10 @@ fun SettingsDialog(
                       if (numbersError != null) numbersError = null
                       if (numbersStatus != null) numbersStatus = null
                     },
-                    label = { Text("Serial Numbers", color = Color(0xFF5EEAD4)) },
-                    placeholder = { Text("01700000001\n01700000002", color = Color(0xFF64748B)) },
-                    minLines = 3,
-                    maxLines = 6,
+                    label = { Text("Serial Numbers (Unlimited)", color = Color(0xFF5EEAD4)) },
+                    placeholder = { Text("#1  01700000001\n#2  01700000002\n#3  +14155552671", color = Color(0xFF64748B)) },
+                    minLines = 4,
+                    maxLines = 8,
                     colors = fieldColors,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
@@ -473,32 +651,71 @@ fun SettingsDialog(
                       .testTag("numbers_input")
                   )
 
-                  OutlinedButton(
-                    onClick = {
-                      filePickerLauncher.launch(arrayOf("text/plain", "text/csv", "text/*", "*/*"))
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, Color(0xFF38BDF8)),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF7DD3FC)),
-                    modifier = Modifier
-                      .fillMaxWidth()
-                      .height(48.dp)
-                      .testTag("import_numbers_file_button")
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                   ) {
-                    Icon(
-                      imageVector = Icons.Default.UploadFile,
-                      contentDescription = "Import File",
-                      modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                      text = "Import from File (.txt / .csv)",
-                      fontFamily = SettingsButtonFont,
-                      fontWeight = FontWeight.Bold,
-                      letterSpacing = 0.4.sp,
-                      maxLines = 1,
-                      overflow = TextOverflow.Ellipsis
-                    )
+                    OutlinedButton(
+                      onClick = {
+                        val parsed = NumberListManager.parseSerialNumbers(numbersInput)
+                        if (parsed.isEmpty()) {
+                          numbersError = "ফরম্যাট করার মতো কোনো নম্বর পাওয়া যায়নি"
+                        } else {
+                          numbersInput = parsed.mapIndexed { idx, num -> "#${idx + 1}  $num" }.joinToString("\n")
+                          numbersError = null
+                          numbersStatus = "${parsed.size}টি নম্বর সফলভাবে সিরিয়াল অনুযায়ী সাজানো হয়েছে"
+                        }
+                      },
+                      shape = RoundedCornerShape(12.dp),
+                      border = BorderStroke(1.dp, Color(0xFF2DD4BF)),
+                      colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF5EEAD4)),
+                      modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("auto_format_serial_button")
+                    ) {
+                      Icon(
+                        imageVector = Icons.Default.FormatListNumbered,
+                        contentDescription = "Auto Format",
+                        modifier = Modifier.size(16.dp)
+                      )
+                      Spacer(modifier = Modifier.width(6.dp))
+                      Text(
+                        text = "Auto Serial",
+                        fontFamily = SettingsButtonFont,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        maxLines = 1
+                      )
+                    }
+
+                    OutlinedButton(
+                      onClick = {
+                        filePickerLauncher.launch(arrayOf("text/plain", "text/csv", "text/*", "*/*"))
+                      },
+                      shape = RoundedCornerShape(12.dp),
+                      border = BorderStroke(1.dp, Color(0xFF38BDF8)),
+                      colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF7DD3FC)),
+                      modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("import_numbers_file_button")
+                    ) {
+                      Icon(
+                        imageVector = Icons.Default.UploadFile,
+                        contentDescription = "Import File",
+                        modifier = Modifier.size(16.dp)
+                      )
+                      Spacer(modifier = Modifier.width(6.dp))
+                      Text(
+                        text = "Import File",
+                        fontFamily = SettingsButtonFont,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                      )
+                    }
                   }
 
                   numbersError?.let { errorText ->
@@ -517,7 +734,7 @@ fun SettingsDialog(
                         val parsed = NumberListManager.parseSerialNumbers(numbersInput)
                         onSaveNumbers(parsed)
                         numbersError = null
-                        numbersStatus = "Saved ${parsed.size} numbers in serial order"
+                        numbersStatus = "Saved ${parsed.size} numbers in serial order (Unlimited)"
                       },
                       colors = ButtonDefaults.buttonColors(
                         containerColor = Color(0xFF059669),
@@ -565,25 +782,78 @@ fun SettingsDialog(
 
                   if (serialNumbers.isNotEmpty()) {
                     HorizontalDivider(color = Color(0xFF1E3A5F))
-                    Text(
-                      text = "Saved Preview (${serialNumbers.size})",
-                      color = Color.White,
-                      fontSize = 12.sp,
-                      fontWeight = FontWeight.SemiBold
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                      serialNumbers.take(10).forEachIndexed { index, number ->
+                    Row(
+                      modifier = Modifier.fillMaxWidth(),
+                      horizontalArrangement = Arrangement.SpaceBetween,
+                      verticalAlignment = Alignment.CenterVertically
+                    ) {
+                      Text(
+                        text = "Saved Numbers (${serialNumbers.size})",
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                      )
+                      Surface(
+                        color = Color(0xFF0F766E),
+                        shape = RoundedCornerShape(12.dp)
+                      ) {
                         Text(
-                          text = "#${index + 1}  $number",
-                          color = Color(0xFFCBD5E1),
-                          fontSize = 12.sp,
-                          maxLines = 1,
-                          overflow = TextOverflow.Ellipsis
+                          text = "UNLIMITED READY",
+                          color = Color(0xFF6EE7B7),
+                          fontSize = 9.sp,
+                          fontWeight = FontWeight.Bold,
+                          modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                       }
-                      if (serialNumbers.size > 10) {
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                      serialNumbers.take(12).forEachIndexed { index, number ->
+                        val country = CountryNameEngine.detectCountry(number)
+                        val sampleNames = remember(number) {
+                          CountryNameEngine.generateNamesForNumber(number)
+                        }
+                        Row(
+                          verticalAlignment = Alignment.CenterVertically,
+                          horizontalArrangement = Arrangement.spacedBy(6.dp),
+                          modifier = Modifier.fillMaxWidth()
+                        ) {
+                          Text(
+                            text = "#${index + 1}",
+                            color = Color(0xFF38BDF8),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                          )
+                          Text(
+                            text = number,
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                          )
+                          Surface(
+                            color = Color(0xFF1E293B),
+                            shape = RoundedCornerShape(4.dp)
+                          ) {
+                            Text(
+                              text = "${country.flagEmoji} ${country.countryName}",
+                              color = Color(0xFF94A3B8),
+                              fontSize = 10.sp,
+                              modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                              maxLines = 1,
+                              overflow = TextOverflow.Ellipsis
+                            )
+                          }
+                          Text(
+                            text = "(${sampleNames.first} ${sampleNames.second})",
+                            color = Color(0xFF6EE7B7),
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                          )
+                        }
+                      }
+                      if (serialNumbers.size > 12) {
                         Text(
-                          text = "...and ${serialNumbers.size - 10} more",
+                          text = "...and ${serialNumbers.size - 12} more numbers queued in exact serial order",
                           color = Color(0xFF94A3B8),
                           fontSize = 11.sp
                         )
@@ -894,4 +1164,259 @@ fun SettingsDialog(
       }
     }
   }
+}
+
+@Composable
+fun FindAccountFilesModalDialog(
+  accountsFound: List<String>,
+  noAccounts: List<String>,
+  onDownloadAccountsFound: () -> Unit,
+  onDownloadNoAccounts: () -> Unit,
+  onClearResults: () -> Unit,
+  onDismiss: () -> Unit
+) {
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    modifier = Modifier
+      .fillMaxWidth()
+      .padding(horizontal = 8.dp)
+      .testTag("find_account_files_dialog"),
+    containerColor = Color(0xFF0F1E36),
+    titleContentColor = Color.White,
+    textContentColor = Color(0xFFCBD5E1),
+    title = {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+      ) {
+        Icon(
+          imageVector = Icons.Default.FileDownload,
+          contentDescription = null,
+          tint = Color(0xFF38BDF8),
+          modifier = Modifier.size(24.dp)
+        )
+        Text(
+          text = "Find Account রেজাল্ট ফাইল সমূহ",
+          fontFamily = SettingsDisplayFont,
+          fontWeight = FontWeight.Bold,
+          fontSize = 17.sp
+        )
+      }
+    },
+    text = {
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+      ) {
+        Text(
+          text = "অটোমেশনের মাধ্যমে চেক করা নাম্বারগুলো ২টি আলাদা ফাইলে সংরক্ষিত রয়েছে। নিচে ফাইলের নাম এবং কোন ফাইলে কিসের নাম্বার রয়েছে তা উল্লেখ করা হলো:",
+          color = Color(0xFFCBD5E1),
+          fontSize = 12.sp,
+          lineHeight = 16.sp
+        )
+
+        // File 1 Card: Accounts Found
+        Surface(
+          color = Color(0xFF064E3B).copy(alpha = 0.45f),
+          shape = RoundedCornerShape(12.dp),
+          border = BorderStroke(1.dp, Color(0xFF34D399)),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+              modifier = Modifier.fillMaxWidth()
+            ) {
+              Text(
+                text = "📁 " + FILE_ACCOUNTS_FOUND,
+                color = Color(0xFF6EE7B7),
+                fontFamily = SettingsDisplayFont,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold
+              )
+              Surface(
+                color = Color(0xFF065F46),
+                shape = RoundedCornerShape(10.dp)
+              ) {
+                Text(
+                  text = "${accountsFound.size} টি নাম্বার",
+                  color = Color(0xFFD1FAE5),
+                  fontSize = 10.sp,
+                  fontWeight = FontWeight.Bold,
+                  modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+              }
+            }
+            Text(
+              text = "📌 ফাইলের বিষয়: যে নাম্বারগুলোতে ফেসবুক অ্যাকাউন্ট পাওয়া গেছে",
+              color = Color.White,
+              fontSize = 12.sp,
+              fontWeight = FontWeight.SemiBold
+            )
+            Text(
+              text = "যে সকল ফোন নাম্বারে সক্রিয় ফেসবুক অ্যাকাউন্ট বিদ্যমান রয়েছে, সেই সব ভেরিফাইড নাম্বার এই ফাইলে রয়েছে।",
+              color = Color(0xFF94A3B8),
+              fontSize = 11.sp
+            )
+
+            if (accountsFound.isNotEmpty()) {
+              HorizontalDivider(color = Color(0xFF065F46))
+              Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                accountsFound.take(5).forEachIndexed { idx, num ->
+                  Text(
+                    text = "#${idx + 1}  $num",
+                    color = Color(0xFFA7F3D0),
+                    fontSize = 11.sp
+                  )
+                }
+                if (accountsFound.size > 5) {
+                  Text(
+                    text = "...এবং আরও ${accountsFound.size - 5} টি নাম্বার",
+                    color = Color(0xFF6EE7B7),
+                    fontSize = 10.sp
+                  )
+                }
+              }
+            }
+
+            Button(
+              onClick = onDownloadAccountsFound,
+              colors = ButtonDefaults.buttonColors(
+                containerColor = Color(0xFF059669),
+                contentColor = Color.White
+              ),
+              shape = RoundedCornerShape(10.dp),
+              modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp)
+                .testTag("dialog_download_accounts_found_button")
+            ) {
+              Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+              Spacer(modifier = Modifier.width(6.dp))
+              Text("Download: $FILE_ACCOUNTS_FOUND", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+          }
+        }
+
+        // File 2 Card: No Accounts
+        Surface(
+          color = Color(0xFF0C4A6E).copy(alpha = 0.45f),
+          shape = RoundedCornerShape(12.dp),
+          border = BorderStroke(1.dp, Color(0xFF38BDF8)),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+              modifier = Modifier.fillMaxWidth()
+            ) {
+              Text(
+                text = "📁 " + FILE_NO_ACCOUNTS,
+                color = Color(0xFF7DD3FC),
+                fontFamily = SettingsDisplayFont,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold
+              )
+              Surface(
+                color = Color(0xFF0369A1),
+                shape = RoundedCornerShape(10.dp)
+              ) {
+                Text(
+                  text = "${noAccounts.size} টি নাম্বার",
+                  color = Color(0xFFE0F2FE),
+                  fontSize = 10.sp,
+                  fontWeight = FontWeight.Bold,
+                  modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+              }
+            }
+            Text(
+              text = "📌 ফাইলের বিষয়: যে নাম্বারগুলোতে কোনো অ্যাকাউন্ট নেই",
+              color = Color.White,
+              fontSize = 12.sp,
+              fontWeight = FontWeight.SemiBold
+            )
+            Text(
+              text = "যে সকল ফোন নাম্বারে কোনো ফেসবুক অ্যাকাউন্ট পাওয়া যায়নি (নতুন ফেসবুক অ্যাকাউন্ট তৈরি করার উপযোগী), সেই নাম্বারগুলো এই ফাইলে রয়েছে।",
+              color = Color(0xFF94A3B8),
+              fontSize = 11.sp
+            )
+
+            if (noAccounts.isNotEmpty()) {
+              HorizontalDivider(color = Color(0xFF0369A1))
+              Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                noAccounts.take(5).forEachIndexed { idx, num ->
+                  Text(
+                    text = "#${idx + 1}  $num",
+                    color = Color(0xFFBAE6FD),
+                    fontSize = 11.sp
+                  )
+                }
+                if (noAccounts.size > 5) {
+                  Text(
+                    text = "...এবং আরও ${noAccounts.size - 5} টি নাম্বার",
+                    color = Color(0xFF7DD3FC),
+                    fontSize = 10.sp
+                  )
+                }
+              }
+            }
+
+            Button(
+              onClick = onDownloadNoAccounts,
+              colors = ButtonDefaults.buttonColors(
+                containerColor = Color(0xFF0284C7),
+                contentColor = Color.White
+              ),
+              shape = RoundedCornerShape(10.dp),
+              modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp)
+                .testTag("dialog_download_no_accounts_button")
+            ) {
+              Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+              Spacer(modifier = Modifier.width(6.dp))
+              Text("Download: $FILE_NO_ACCOUNTS", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+          }
+        }
+      }
+    },
+    confirmButton = {
+      Button(
+        onClick = onDismiss,
+        colors = ButtonDefaults.buttonColors(
+          containerColor = Color(0xFF1E293B),
+          contentColor = Color.White
+        ),
+        modifier = Modifier.testTag("dialog_close_files_button")
+      ) {
+        Text("Close")
+      }
+    },
+    dismissButton = {
+      OutlinedButton(
+        onClick = onClearResults,
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFCA5A5)),
+        border = BorderStroke(1.dp, Color(0xFFEF4444)),
+        modifier = Modifier.testTag("dialog_clear_results_button")
+      ) {
+        Text("Clear Results")
+      }
+    }
+  )
 }

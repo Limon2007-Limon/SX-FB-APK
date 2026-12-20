@@ -60,6 +60,7 @@ import kotlinx.coroutines.tasks.await
 internal const val URL_FB = "https://m.facebook.com/reg/"
 internal const val URL_LTD =
   "https://limited.facebook.com/reg/?cid=103&wtsid=rdr_0P6bOVWb9jKaNlS27&refsrc=deprecated&_rdr"
+internal const val URL_FIND_ACCOUNT = "https://m.facebook.com/login/identify/"
 
 enum class PageMode(val url: String, val buttonLabel: String) {
   INITIAL_LITE(URL_FB, "Lite"),
@@ -151,6 +152,9 @@ fun ControlPanelScreen(
   var proxySettings by remember { mutableStateOf(ProxyManager.loadSavedSettings(context)) }
   var proxyReady by remember { mutableStateOf(!proxySettings.enabled || !isProxySupported) }
   var serialNumbers by remember { mutableStateOf(NumberListManager.loadNumbers(context)) }
+  var automationMode by remember { mutableStateOf(NumberListManager.loadAutomationMode(context)) }
+  var accountsFound by remember { mutableStateOf(NumberListManager.loadAccountsFound(context)) }
+  var noAccounts by remember { mutableStateOf(NumberListManager.loadNoAccounts(context)) }
   var activeLanguage by remember { mutableStateOf(LanguageManager.loadSavedLanguage(context)) }
   var slotLanguages by remember {
     mutableStateOf(LanguageManager.loadSlotLanguages(context, activeLanguage))
@@ -409,6 +413,53 @@ fun ControlPanelScreen(
       },
       activeLanguage = activeLanguage,
       slotLanguages = slotLanguages,
+      automationMode = automationMode,
+      onSelectAutomationMode = { mode ->
+        automationMode = mode
+        NumberListManager.saveAutomationMode(context, mode)
+        if (mode == AutomationMode.FIND_MY_ACCOUNT) {
+          if (activeUrl == resolvedFbUrl || activeUrl == resolvedLtdUrl || activeUrl == URL_FB) {
+            activeUrl = URL_FIND_ACCOUNT
+            for (i in 1..10) {
+              val idx = i - 1
+              slots[idx] = slots[idx].copy(status = "Loading...", isRunning = true)
+              webViews[i]?.let { webView ->
+                loadUrlWithLanguage(webView, URL_FIND_ACCOUNT, slotLanguages[i] ?: activeLanguage)
+              }
+            }
+          }
+        } else if (mode == AutomationMode.CREATE_ACCOUNT) {
+          if (activeUrl == URL_FIND_ACCOUNT) {
+            activeUrl = resolvedFbUrl
+            for (i in 1..10) {
+              val idx = i - 1
+              slots[idx] = slots[idx].copy(status = "Loading...", isRunning = true)
+              webViews[i]?.let { webView ->
+                loadUrlWithLanguage(webView, resolvedFbUrl, slotLanguages[i] ?: activeLanguage)
+              }
+            }
+          }
+        }
+        scope.launch { snackbarHostState.showSnackbar("Automation mode: ${mode.label}") }
+      },
+      accountsFound = accountsFound,
+      noAccounts = noAccounts,
+      onExportAccountsFound = { uri ->
+        NumberListManager.writeNumbersToUri(context, uri, accountsFound)
+          .onSuccess { scope.launch { snackbarHostState.showSnackbar("Exported $FILE_ACCOUNTS_FOUND successfully") } }
+          .onFailure { scope.launch { snackbarHostState.showSnackbar("Export failed: ${it.localizedMessage}") } }
+      },
+      onExportNoAccounts = { uri ->
+        NumberListManager.writeNumbersToUri(context, uri, noAccounts)
+          .onSuccess { scope.launch { snackbarHostState.showSnackbar("Exported $FILE_NO_ACCOUNTS successfully") } }
+          .onFailure { scope.launch { snackbarHostState.showSnackbar("Export failed: ${it.localizedMessage}") } }
+      },
+      onClearResults = {
+        NumberListManager.clearResults(context)
+        accountsFound = emptyList()
+        noAccounts = emptyList()
+        scope.launch { snackbarHostState.showSnackbar("Result files cleared") }
+      },
       onRandomizeLanguage = {
         val nextLang = LanguageManager.pickRandomNext(activeLanguage)
         activeLanguage = nextLang
@@ -667,16 +718,25 @@ fun ControlPanelScreen(
             textColor = Color(0xFFFACC15),
             modifier = Modifier.weight(1f).padding(horizontal = 4.dp).testTag("start_button"),
             onClick = {
+              if (automationMode == AutomationMode.FIND_MY_ACCOUNT && activeUrl != URL_FIND_ACCOUNT) {
+                activeUrl = URL_FIND_ACCOUNT
+                for (i in 1..10) {
+                  webViews[i]?.let { webView ->
+                    loadUrlWithLanguage(webView, URL_FIND_ACCOUNT, slotLanguages[i] ?: activeLanguage)
+                  }
+                }
+              }
               for (i in slots.indices) {
                 val slotId = i + 1
                 slots[i] = slots[i].copy(status = "Automating...", isRunning = true)
               }
               scope.launch {
-                snackbarHostState.showSnackbar("Continuous smart automation started across all 10 windows!")
+                snackbarHostState.showSnackbar("Continuous smart automation started in ${automationMode.label} mode!")
                 // Run continuous loop until workflow completes or stopped
                 for (step in 1..15) {
                   kotlinx.coroutines.delay(1200)
                   val currentNumbers = serialNumbers
+                  val currentMode = automationMode
                   for (i in slots.indices) {
                     val slotId = i + 1
                     webViews[slotId]?.let { webView ->
@@ -684,6 +744,16 @@ fun ControlPanelScreen(
                         webView = webView,
                         slotId = slotId,
                         serialNumbers = currentNumbers,
+                        automationMode = currentMode,
+                        onNumberCategorized = { num, hasAccount ->
+                          if (hasAccount) {
+                            NumberListManager.addAccountFound(context, num)
+                            accountsFound = NumberListManager.loadAccountsFound(context)
+                          } else {
+                            NumberListManager.addNoAccount(context, num)
+                            noAccounts = NumberListManager.loadNoAccounts(context)
+                          }
+                        },
                         onNumberConsumed = { consumedNum ->
                           val updatedList = serialNumbers.filterNot { it == consumedNum }
                           if (updatedList.size != serialNumbers.size) {

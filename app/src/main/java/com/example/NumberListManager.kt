@@ -7,6 +7,23 @@ import java.io.InputStreamReader
 
 private const val PREFS_NUMBERS = "sxfb_numbers_prefs"
 private const val KEY_NUMBERS = "serial_numbers"
+private const val KEY_AUTOMATION_MODE = "automation_mode"
+private const val KEY_ACCOUNTS_FOUND = "accounts_found"
+private const val KEY_NO_ACCOUNTS = "no_accounts"
+
+const val FILE_ACCOUNTS_FOUND = "facebook_accounts_found.txt"
+const val FILE_NO_ACCOUNTS = "facebook_no_accounts.txt"
+
+enum class AutomationMode(val id: String, val label: String, val description: String) {
+  FIND_MY_ACCOUNT("find_my_account", "Find My Account", "Searches if phone number has an existing account"),
+  CREATE_ACCOUNT("create_account", "Create Account", "Creates a new account if none exists");
+
+  companion object {
+    fun fromId(id: String?): AutomationMode {
+      return entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: FIND_MY_ACCOUNT
+    }
+  }
+}
 
 object NumberListManager {
   fun loadNumbers(context: Context): List<String> {
@@ -16,7 +33,7 @@ object NumberListManager {
   }
 
   fun saveNumbers(context: Context, numbers: List<String>) {
-    val cleaned = numbers.map { it.trim() }.filter { it.isNotEmpty() }
+    val cleaned = numbers.map { cleanNumberItem(it) }.filter { it.isNotEmpty() }
     context.getSharedPreferences(PREFS_NUMBERS, Context.MODE_PRIVATE).edit()
       .putString(KEY_NUMBERS, cleaned.joinToString("\n"))
       .apply()
@@ -28,12 +45,89 @@ object NumberListManager {
       .apply()
   }
 
+  fun loadAutomationMode(context: Context): AutomationMode {
+    val prefs = context.getSharedPreferences(PREFS_NUMBERS, Context.MODE_PRIVATE)
+    val id = prefs.getString(KEY_AUTOMATION_MODE, AutomationMode.FIND_MY_ACCOUNT.id)
+    return AutomationMode.fromId(id)
+  }
+
+  fun saveAutomationMode(context: Context, mode: AutomationMode) {
+    context.getSharedPreferences(PREFS_NUMBERS, Context.MODE_PRIVATE).edit()
+      .putString(KEY_AUTOMATION_MODE, mode.id)
+      .apply()
+  }
+
+  fun loadAccountsFound(context: Context): List<String> {
+    val prefs = context.getSharedPreferences(PREFS_NUMBERS, Context.MODE_PRIVATE)
+    val raw = prefs.getString(KEY_ACCOUNTS_FOUND, "") ?: ""
+    return parseSerialNumbers(raw)
+  }
+
+  fun saveAccountsFound(context: Context, numbers: List<String>) {
+    val cleaned = numbers.map { cleanNumberItem(it) }.filter { it.isNotEmpty() }
+    context.getSharedPreferences(PREFS_NUMBERS, Context.MODE_PRIVATE).edit()
+      .putString(KEY_ACCOUNTS_FOUND, cleaned.joinToString("\n"))
+      .apply()
+  }
+
+  fun addAccountFound(context: Context, number: String) {
+    val trimmed = cleanNumberItem(number)
+    if (trimmed.isEmpty()) return
+    val current = loadAccountsFound(context).toMutableList()
+    if (!current.contains(trimmed)) {
+      current.add(trimmed)
+      saveAccountsFound(context, current)
+    }
+  }
+
+  fun loadNoAccounts(context: Context): List<String> {
+    val prefs = context.getSharedPreferences(PREFS_NUMBERS, Context.MODE_PRIVATE)
+    val raw = prefs.getString(KEY_NO_ACCOUNTS, "") ?: ""
+    return parseSerialNumbers(raw)
+  }
+
+  fun saveNoAccounts(context: Context, numbers: List<String>) {
+    val cleaned = numbers.map { cleanNumberItem(it) }.filter { it.isNotEmpty() }
+    context.getSharedPreferences(PREFS_NUMBERS, Context.MODE_PRIVATE).edit()
+      .putString(KEY_NO_ACCOUNTS, cleaned.joinToString("\n"))
+      .apply()
+  }
+
+  fun addNoAccount(context: Context, number: String) {
+    val trimmed = cleanNumberItem(number)
+    if (trimmed.isEmpty()) return
+    val current = loadNoAccounts(context).toMutableList()
+    if (!current.contains(trimmed)) {
+      current.add(trimmed)
+      saveNoAccounts(context, current)
+    }
+  }
+
+  fun clearResults(context: Context) {
+    context.getSharedPreferences(PREFS_NUMBERS, Context.MODE_PRIVATE).edit()
+      .remove(KEY_ACCOUNTS_FOUND)
+      .remove(KEY_NO_ACCOUNTS)
+      .apply()
+  }
+
+  fun cleanNumberItem(raw: String): String {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return ""
+    // Strip numbering prefixes like "1.", "1)", "#1 ", "#1: ", "1 - ", "No. 4 - ", "Slot 5: "
+    val prefixRegex = Regex("^(?:(?:no\\.?\\s*|slot\\s*|num\\.?\\s*)\\d{1,6}\\s*[:.)\\-\\]]?\\s*|#\\d{1,6}\\s*[:.)\\-\\]]?\\s*|\\d{1,6}\\s*[:.)\\-\\]]\\s*)", RegexOption.IGNORE_CASE)
+    val candidate = trimmed.replaceFirst(prefixRegex, "")
+    val hasPlus = candidate.startsWith("+")
+    val digits = candidate.filter { it.isDigit() }
+    if (digits.length < 5) return "" // Ignore noise shorter than 5 digits
+    return if (hasPlus) "+$digits" else digits
+  }
+
   fun parseSerialNumbers(rawText: String): List<String> {
     if (rawText.isBlank()) return emptyList()
     return rawText
       .lineSequence()
-      .flatMap { line -> line.split(',', ';').asSequence() }
-      .map { it.trim() }
+      .flatMap { line -> line.split(',', ';', '\t', '|').asSequence() }
+      .map { cleanNumberItem(it) }
       .filter { it.isNotEmpty() }
       .toList()
   }
@@ -47,6 +141,14 @@ object NumberListManager {
           parseSerialNumbers(reader.readText())
         }
       }
+    }
+  }
+
+  fun writeNumbersToUri(context: Context, uri: Uri, numbers: List<String>): Result<Unit> {
+    return runCatching {
+      context.contentResolver.openOutputStream(uri)?.use { outputStream ->
+        outputStream.write(numbers.joinToString("\n").toByteArray(Charsets.UTF_8))
+      } ?: error("Could not open output file")
     }
   }
 }

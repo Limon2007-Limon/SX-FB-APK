@@ -3,6 +3,8 @@ package com.example
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -200,14 +202,27 @@ class AppFeaturesRobolectricTest {
   @Test
   fun `AutomationManager builds valid smart automation script for slots`() {
     val numbers = listOf("01700000001", "01700000002")
-    val script0 = AutomationManager.buildSmartAutomationScript(0, numbers)
+    val script0 = AutomationManager.buildSmartAutomationScript(0, numbers, AutomationMode.FIND_MY_ACCOUNT)
     assertTrue(script0.contains("01700000001"))
 
-    val script1 = AutomationManager.buildSmartAutomationScript(1, numbers)
+    val script1 = AutomationManager.buildSmartAutomationScript(1, numbers, AutomationMode.CREATE_ACCOUNT)
     assertTrue(script1.contains("01700000002"))
 
-    val emptyScript = AutomationManager.buildSmartAutomationScript(0, emptyList())
+    val emptyScript = AutomationManager.buildSmartAutomationScript(0, emptyList(), AutomationMode.FIND_MY_ACCOUNT)
     assertTrue(emptyScript.contains("none") || emptyScript.contains("user_"))
+  }
+
+  @Test
+  fun `AutomationManager and NumberListManager handle modes and categorization`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    NumberListManager.saveAutomationMode(context, AutomationMode.CREATE_ACCOUNT)
+    assertEquals(AutomationMode.CREATE_ACCOUNT, NumberListManager.loadAutomationMode(context))
+
+    NumberListManager.addAccountFound(context, "01700000001")
+    assertEquals(listOf("01700000001"), NumberListManager.loadAccountsFound(context))
+
+    NumberListManager.addNoAccount(context, "01700000002")
+    assertEquals(listOf("01700000002"), NumberListManager.loadNoAccounts(context))
   }
 
   @Test
@@ -432,4 +447,186 @@ class AppFeaturesRobolectricTest {
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithText("Please enter a valid email address.").performScrollTo().assertIsDisplayed()
   }
+
+  @Test
+  fun `SettingsDialog shows Automation Modes and Find Account Result Files Dialog`() {
+    var selectedMode: AutomationMode? = null
+    var clearedResults = false
+
+    composeTestRule.setContent {
+      MyApplicationTheme(darkTheme = true) {
+        SettingsDialog(
+          userAgentMode = UserAgentMode.ANDROID,
+          currentUrl = "https://m.facebook.com/reg/",
+          proxySettings = ProxySettings(),
+          isProxySupported = true,
+          serialNumbers = listOf("01700000001"),
+          onSelectUserAgent = {},
+          onLoadCustomUrl = {},
+          onApplyProxy = { _, _ -> },
+          onDisableProxy = {},
+          onSaveNumbers = {},
+          onClearNumbers = {},
+          automationMode = AutomationMode.FIND_MY_ACCOUNT,
+          onSelectAutomationMode = { selectedMode = it },
+          accountsFound = listOf("01711111111", "01722222222"),
+          noAccounts = listOf("01733333333"),
+          onExportAccountsFound = {},
+          onExportNoAccounts = {},
+          onClearResults = { clearedResults = true },
+          onDismiss = {}
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    // Mode buttons
+    composeTestRule.onNodeWithTag("automation_mode_find_button").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("automation_mode_create_button").performScrollTo().performClick()
+    assertEquals(AutomationMode.CREATE_ACCOUNT, selectedMode)
+
+    // Result files button in settings
+    composeTestRule.onNodeWithTag("find_account_results_button").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("download_accounts_found_button").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("download_no_accounts_button").performScrollTo().assertIsDisplayed()
+
+    // Clicking find_account_results_button opens dialog
+    composeTestRule.onNodeWithTag("find_account_results_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+
+    // Dialog is displayed with file names and descriptions
+    composeTestRule.onNodeWithTag("find_account_files_dialog").assertIsDisplayed()
+    assertTrue(composeTestRule.onAllNodesWithText(FILE_ACCOUNTS_FOUND, substring = true).fetchSemanticsNodes().isNotEmpty())
+    assertTrue(composeTestRule.onAllNodesWithText(FILE_NO_ACCOUNTS, substring = true).fetchSemanticsNodes().isNotEmpty())
+    composeTestRule.onNodeWithTag("dialog_download_accounts_found_button").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("dialog_download_no_accounts_button").performScrollTo().assertIsDisplayed()
+
+    // Clear results button
+    composeTestRule.onNodeWithTag("dialog_clear_results_button").performClick()
+    assertTrue(clearedResults)
+
+    // Close button dismisses dialog
+    composeTestRule.onNodeWithTag("dialog_close_files_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("find_account_files_dialog").assertDoesNotExist()
+  }
+
+  @Test
+  fun `CountryNameEngine detects countries from various calling codes and formats`() {
+    // Bangladesh local & intl
+    assertEquals("+880", CountryNameEngine.detectCountry("01700000001").dialCode)
+    assertEquals("+880", CountryNameEngine.detectCountry("+8801811111111").dialCode)
+    assertEquals("🇧🇩", CountryNameEngine.detectCountry("8801922222222").flagEmoji)
+
+    // USA / Canada
+    assertEquals("+1", CountryNameEngine.detectCountry("+14155552671").dialCode)
+    assertEquals("🇺🇸", CountryNameEngine.detectCountry("18005551234").flagEmoji)
+
+    // India
+    assertEquals("+91", CountryNameEngine.detectCountry("+919876543210").dialCode)
+    assertEquals("🇮🇳", CountryNameEngine.detectCountry("+919876543210").flagEmoji)
+
+    // Pakistan
+    assertEquals("+92", CountryNameEngine.detectCountry("+923001234567").dialCode)
+
+    // Saudi Arabia & UAE
+    assertEquals("+966", CountryNameEngine.detectCountry("+966501234567").dialCode)
+    assertEquals("+971", CountryNameEngine.detectCountry("+971501234567").dialCode)
+
+    // Nigeria
+    assertEquals("+234", CountryNameEngine.detectCountry("+2348012345678").dialCode)
+
+    // Turkey, Germany, France, Brazil, Russia
+    assertEquals("+90", CountryNameEngine.detectCountry("+905321234567").dialCode)
+    assertEquals("+49", CountryNameEngine.detectCountry("+4915112345678").dialCode)
+    assertEquals("+33", CountryNameEngine.detectCountry("+33612345678").dialCode)
+    assertEquals("+55", CountryNameEngine.detectCountry("+5511912345678").dialCode)
+    assertEquals("+7", CountryNameEngine.detectCountry("+79161234567").dialCode)
+
+    // Fallback
+    val unknown = CountryNameEngine.detectCountry("")
+    assertEquals("+", unknown.dialCode)
+    assertEquals("🌐", unknown.flagEmoji)
+  }
+
+  @Test
+  fun `CountryNameEngine generates realistic country-appropriate names`() {
+    val bdNames = CountryNameEngine.generateNamesForNumber("01700000001")
+    assertTrue("BD first name should not be blank", bdNames.first.isNotBlank())
+    assertTrue("BD last name should not be blank", bdNames.second.isNotBlank())
+
+    val usNames = CountryNameEngine.generateNamesForNumber("+14155552671")
+    assertTrue("US first name should not be blank", usNames.first.isNotBlank())
+    assertTrue("US last name should not be blank", usNames.second.isNotBlank())
+
+    val inNames = CountryNameEngine.generateNamesForNumber("+919876543210")
+    assertTrue("IN first name should not be blank", inNames.first.isNotBlank())
+    assertTrue("IN last name should not be blank", inNames.second.isNotBlank())
+
+    val saNames = CountryNameEngine.generateNamesForNumber("+966501234567")
+    assertTrue("Arab first name should not be blank", saNames.first.isNotBlank())
+    assertTrue("Arab last name should not be blank", saNames.second.isNotBlank())
+  }
+
+  @Test
+  fun `NumberListManager cleanly parses messy pasted serial number inputs`() {
+    val messyInput = """
+      1. 01700000001
+      2) +14155552671
+      #3: 01800000003
+      No. 4 - 01900000004
+      Slot 5: +919876543210, +966501234567; #7 01600000007 | 01500000008
+    """.trimIndent()
+
+    val parsed = NumberListManager.parseSerialNumbers(messyInput)
+    assertEquals(
+      listOf(
+        "01700000001",
+        "+14155552671",
+        "01800000003",
+        "01900000004",
+        "+919876543210",
+        "+966501234567",
+        "01600000007",
+        "01500000008"
+      ),
+      parsed
+    )
+  }
+
+  @Test
+  fun `SettingsDialog Auto Serial button formats pasted numbers`() {
+    composeTestRule.setContent {
+      MyApplicationTheme(darkTheme = true) {
+        SettingsDialog(
+          userAgentMode = UserAgentMode.ANDROID,
+          currentUrl = "https://m.facebook.com/reg/",
+          proxySettings = ProxySettings(),
+          isProxySupported = true,
+          serialNumbers = listOf("01700000001", "+14155552671"),
+          onSelectUserAgent = {},
+          onLoadCustomUrl = {},
+          onApplyProxy = { _, _ -> },
+          onDisableProxy = {},
+          onSaveNumbers = {},
+          onClearNumbers = {},
+          onDismiss = {}
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    // Expand numbers manager
+    composeTestRule.onNodeWithTag("numbers_settings_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+
+    // Check Auto Format button exists and click it
+    composeTestRule.onNodeWithTag("auto_format_serial_button").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("auto_format_serial_button").performClick()
+    composeTestRule.waitForIdle()
+
+    // Status shows numbers formatted in serial order
+    composeTestRule.onNodeWithText("সাজানো হয়েছে", substring = true).performScrollTo().assertIsDisplayed()
+  }
 }
+
