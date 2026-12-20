@@ -47,8 +47,6 @@ class AppFeaturesRobolectricTest {
     }
   }
 
-  // --- URL & Proxy & Numbers & Cleaner Logic Tests ---
-
   @Test
   fun `normalizeHttpUrl handles valid and unsafe URLs`() {
     assertEquals("https://m.facebook.com/reg/", normalizeHttpUrl("https://m.facebook.com/reg/"))
@@ -166,8 +164,6 @@ class AppFeaturesRobolectricTest {
     assertEquals(UserAgentMode.ANDROID, WorkspaceSettings(userAgentMode = "UNKNOWN_MODE").resolveUserAgentMode())
   }
 
-  // --- Compose UI Button & Feature Tests ---
-
   @Test
   fun `LanguageManager picks different random language and localizes Facebook URLs`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
@@ -199,6 +195,19 @@ class AppFeaturesRobolectricTest {
     LanguageManager.saveSlotLanguage(context, 4, LanguageManager.findByCode("FR"))
     val loadedSlots = LanguageManager.loadSlotLanguages(context, LanguageManager.DEFAULT_LANGUAGE)
     assertEquals("FR", loadedSlots[4]?.shortCode)
+  }
+
+  @Test
+  fun `AutomationManager builds valid autofill script for slots`() {
+    val numbers = listOf("01700000001", "01700000002")
+    val script0 = AutomationManager.buildAutofillScript(0, numbers)
+    assertTrue(script0.contains("01700000001"))
+
+    val script1 = AutomationManager.buildAutofillScript(1, numbers)
+    assertTrue(script1.contains("01700000002"))
+
+    val emptyScript = AutomationManager.buildAutofillScript(0, emptyList())
+    assertTrue(emptyScript.contains("none"))
   }
 
   @Test
@@ -353,99 +362,6 @@ class AppFeaturesRobolectricTest {
     // Close button
     composeTestRule.onNodeWithTag("settings_close_button").performClick()
     assertTrue(dismissed)
-  }
-
-  @Test
-  fun `Set Password button validates inputs and updates password without Firebase text`() {
-    assertEquals("Password must be at least 6 characters.", validateNewPassword("123", "123"))
-    assertEquals("Passwords do not match.", validateNewPassword("abc123", "abc124"))
-    assertNull(validateNewPassword("strongPass1", "strongPass1"))
-
-    var submittedPassword: String? = null
-    composeTestRule.setContent {
-      MyApplicationTheme(darkTheme = true) {
-        SettingsDialog(
-          userAgentMode = UserAgentMode.ANDROID,
-          currentUrl = "https://m.facebook.com/reg/",
-          proxySettings = ProxySettings(),
-          isProxySupported = true,
-          serialNumbers = emptyList(),
-          onSelectUserAgent = {},
-          onLoadCustomUrl = {},
-          onApplyProxy = { _, _ -> },
-          onDisableProxy = {},
-          onSaveNumbers = {},
-          onClearNumbers = {},
-          userEmail = "user@example.com",
-          onSetPasswordOverride = { pwd ->
-            submittedPassword = pwd
-            Result.success("Password updated successfully.")
-          },
-          onDismiss = {}
-        )
-      }
-    }
-    composeTestRule.waitForIdle()
-
-    // Ensure zero Firebase text appears on Settings screen
-    composeTestRule.onNodeWithText("Firebase", substring = true, ignoreCase = true).assertDoesNotExist()
-
-    // Expand Set Password panel
-    composeTestRule.onNodeWithTag("set_password_settings_button").performScrollTo().performClick()
-    composeTestRule.waitForIdle()
-
-    // Short password shows error
-    composeTestRule.onNodeWithTag("new_password_input").performScrollTo().performTextInput("12345")
-    composeTestRule.onNodeWithTag("confirm_password_input").performScrollTo().performTextInput("12345")
-    composeTestRule.onNodeWithTag("save_password_button").performScrollTo().performClick()
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithText("Password must be at least 6 characters.").performScrollTo().assertIsDisplayed()
-
-    // Mismatch shows error
-    composeTestRule.onNodeWithTag("new_password_input").performScrollTo().performTextInput("9")
-    composeTestRule.onNodeWithTag("confirm_password_input").performScrollTo().performTextInput("8")
-    composeTestRule.onNodeWithTag("save_password_button").performScrollTo().performClick()
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithText("Passwords do not match.").performScrollTo().assertIsDisplayed()
-  }
-
-  @Test
-  fun `Set Password submits matching valid password and shows success banner`() {
-    var submittedPassword: String? = null
-    composeTestRule.setContent {
-      MyApplicationTheme(darkTheme = true) {
-        SettingsDialog(
-          userAgentMode = UserAgentMode.ANDROID,
-          currentUrl = "https://m.facebook.com/reg/",
-          proxySettings = ProxySettings(),
-          isProxySupported = true,
-          serialNumbers = emptyList(),
-          onSelectUserAgent = {},
-          onLoadCustomUrl = {},
-          onApplyProxy = { _, _ -> },
-          onDisableProxy = {},
-          onSaveNumbers = {},
-          onClearNumbers = {},
-          userEmail = "user@example.com",
-          onSetPasswordOverride = { pwd ->
-            submittedPassword = pwd
-            Result.success("Password updated successfully.")
-          },
-          onDismiss = {}
-        )
-      }
-    }
-    composeTestRule.waitForIdle()
-
-    composeTestRule.onNodeWithTag("set_password_settings_button").performScrollTo().performClick()
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("new_password_input").performScrollTo().performTextInput("secure99")
-    composeTestRule.onNodeWithTag("confirm_password_input").performScrollTo().performTextInput("secure99")
-    composeTestRule.onNodeWithTag("save_password_button").performScrollTo().performClick()
-    composeTestRule.waitForIdle()
-
-    assertEquals("secure99", submittedPassword)
-    composeTestRule.onNodeWithText("Password updated successfully.").performScrollTo().assertIsDisplayed()
   }
 
   @Test

@@ -668,9 +668,22 @@ fun ControlPanelScreen(
             modifier = Modifier.weight(1f).padding(horizontal = 4.dp).testTag("start_button"),
             onClick = {
               for (i in slots.indices) {
-                slots[i] = slots[i].copy(status = "Running", isRunning = true)
+                val slotId = i + 1
+                slots[i] = slots[i].copy(status = "Autofilling...", isRunning = true)
+                webViews[slotId]?.let { webView ->
+                  AutomationManager.executeAutofillAndInjection(
+                    webView = webView,
+                    slotId = slotId,
+                    serialNumbers = serialNumbers
+                  )
+                }
               }
-              scope.launch { snackbarHostState.showSnackbar("All slots started!") }
+              val msg = if (serialNumbers.isNotEmpty()) {
+                "Autofill & JS injection executed across all 10 windows (${serialNumbers.size} numbers loaded)"
+              } else {
+                "Started all 10 windows (Add numbers in Settings for Autofill)"
+              }
+              scope.launch { snackbarHostState.showSnackbar(msg) }
             }
           )
 
