@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Translate
@@ -70,6 +71,7 @@ fun SettingsDialog(
   onLoadCustomUrl: (String) -> Unit,
   onApplyProxy: (ProxySettings, (String?) -> Unit) -> Unit,
   onDisableProxy: () -> Unit,
+  onToggleAutoRotate: (Boolean) -> Unit = {},
   onSaveNumbers: (List<String>) -> Unit,
   onClearNumbers: () -> Unit,
   userEmail: String = "",
@@ -113,6 +115,10 @@ fun SettingsDialog(
   var proxyPort by remember(proxySettings) { mutableStateOf(proxySettings.port?.toString() ?: "") }
   var proxyUsername by remember(proxySettings) { mutableStateOf(proxySettings.username) }
   var proxyPassword by remember(proxySettings) { mutableStateOf(proxySettings.password) }
+  var proxyAutoRotate by remember(proxySettings) { mutableStateOf(proxySettings.autoRotate) }
+  var proxyRotateUrl by remember(proxySettings) { mutableStateOf(proxySettings.rotateApiUrl) }
+  var proxyPoolRaw by remember(proxySettings) { mutableStateOf(proxySettings.proxyPoolRaw) }
+  var isApplyingProxy by remember { mutableStateOf(false) }
   var proxyError by remember { mutableStateOf<String?>(null) }
 
   var numbersInput by remember(serialNumbers) {
@@ -938,21 +944,68 @@ fun SettingsDialog(
             title = "Network & Proxy",
             accentColor = Color(0xFFFB923C)
           ) {
-            GradientSettingsButton(
-              text = "Proxy Server",
-              subtitle = proxySettings.displaySummary(),
-              icon = Icons.Default.Security,
-              gradientColors = if (proxySettings.enabled) {
-                listOf(Color(0xFF047857), Color(0xFF10B981))
-              } else {
-                listOf(Color(0xFFC2410C), Color(0xFFEA580C), Color(0xFFF59E0B))
-              },
-              borderColor = if (proxySettings.enabled) Color(0xFF6EE7B7) else Color(0xFFFDBA74),
-              badgeText = if (proxySettings.enabled) "ON" else "OFF",
-              trailingIcon = if (showProxyPanel) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-              testTag = "proxy_settings_button",
-              onClick = { showProxyPanel = !showProxyPanel }
-            )
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Box(modifier = Modifier.weight(1f)) {
+                GradientSettingsButton(
+                  text = "Proxy Server",
+                  subtitle = proxySettings.displaySummary(),
+                  icon = Icons.Default.Security,
+                  gradientColors = if (proxySettings.enabled) {
+                    listOf(Color(0xFF047857), Color(0xFF10B981))
+                  } else {
+                    listOf(Color(0xFFC2410C), Color(0xFFEA580C), Color(0xFFF59E0B))
+                  },
+                  borderColor = if (proxySettings.enabled) Color(0xFF6EE7B7) else Color(0xFFFDBA74),
+                  badgeText = if (proxySettings.enabled) "ON" else "OFF",
+                  trailingIcon = if (showProxyPanel) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                  testTag = "proxy_settings_button",
+                  onClick = { showProxyPanel = !showProxyPanel }
+                )
+              }
+
+              OutlinedButton(
+                onClick = {
+                  val next = !proxyAutoRotate
+                  proxyAutoRotate = next
+                  onToggleAutoRotate(next)
+                },
+                shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp),
+                border = BorderStroke(
+                  width = if (proxyAutoRotate) 1.5.dp else 1.dp,
+                  color = if (proxyAutoRotate) Color(0xFF34D399) else Color(0xFF475569)
+                ),
+                colors = ButtonDefaults.outlinedButtonColors(
+                  containerColor = if (proxyAutoRotate) Color(0xFF064E3B) else Color(0xFF1E293B),
+                  contentColor = if (proxyAutoRotate) Color(0xFF6EE7B7) else Color(0xFFCBD5E1)
+                ),
+                modifier = Modifier
+                  .height(58.dp)
+                  .testTag("auto_rotate_proxy_button")
+              ) {
+                Column(
+                  horizontalAlignment = Alignment.CenterHorizontally,
+                  verticalArrangement = Arrangement.Center
+                ) {
+                  Icon(
+                    imageVector = Icons.Default.Refresh,
+                    contentDescription = "Auto Proxy Rotation",
+                    modifier = Modifier.size(16.dp)
+                  )
+                  Text(
+                    text = if (proxyAutoRotate) "Rotate ON" else "Rotate",
+                    fontFamily = SettingsButtonFont,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                  )
+                }
+              }
+            }
 
             AnimatedVisibility(
               visible = showProxyPanel,
@@ -1080,6 +1133,61 @@ fun SettingsDialog(
                       .testTag("proxy_password_input")
                   )
 
+                  val parsedPoolCount = remember(proxyPoolRaw, proxyProtocol) {
+                    parseProxyPool(proxyPoolRaw, proxyProtocol).size
+                  }
+
+                  OutlinedTextField(
+                    value = proxyPoolRaw,
+                    onValueChange = {
+                      proxyPoolRaw = it
+                      if (proxyError != null) proxyError = null
+                    },
+                    label = {
+                      Text(
+                        text = "Proxy Pool List ($parsedPoolCount valid)",
+                        color = Color(0xFF5EEAD4)
+                      )
+                    },
+                    placeholder = {
+                      Text(
+                        text = "1.2.3.4:8080\n5.6.7.8:3128:user:pass",
+                        color = Color(0xFF64748B)
+                      )
+                    },
+                    minLines = 2,
+                    maxLines = 5,
+                    colors = fieldColors,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .testTag("proxy_pool_input")
+                  )
+
+                  OutlinedTextField(
+                    value = proxyRotateUrl,
+                    onValueChange = {
+                      proxyRotateUrl = it
+                      if (proxyError != null) proxyError = null
+                    },
+                    label = { Text("Rotate API URL (optional)", color = Color(0xFF5EEAD4)) },
+                    placeholder = { Text("https://provider.com/rotate?key=...", color = Color(0xFF64748B)) },
+                    singleLine = true,
+                    colors = fieldColors,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .testTag("proxy_rotate_url_input")
+                  )
+
+                  if (proxyProtocol == ProxyProtocol.SOCKS5 && proxyUsername.isNotBlank()) {
+                    Text(
+                      text = "Note: WebView does not support SOCKS5 auth. Use HTTP/HTTPS.",
+                      color = Color(0xFFFCD34D),
+                      fontSize = 11.sp
+                    )
+                  }
+
                   proxyError?.let { errorText ->
                     Text(text = errorText, color = Color(0xFFFCA5A5), fontSize = 12.sp)
                   }
@@ -1090,24 +1198,55 @@ fun SettingsDialog(
                   ) {
                     Button(
                       onClick = {
+                        val trimmedRotateUrl = proxyRotateUrl.trim()
+                        if (trimmedRotateUrl.isNotEmpty() && normalizeHttpUrl(trimmedRotateUrl) == null) {
+                          proxyError = "Enter a valid Rotate API URL (http:// or https://)"
+                          return@Button
+                        }
+
+                        val pool = parseProxyPool(proxyPoolRaw, proxyProtocol)
                         val portNumber = proxyPort.toIntOrNull()
-                        val candidate = ProxySettings(
+                        val rawCandidate = ProxySettings(
                           enabled = true,
                           protocol = proxyProtocol,
                           host = proxyHost.trim(),
                           port = portNumber,
                           username = proxyUsername.trim(),
-                          password = proxyPassword
+                          password = proxyPassword,
+                          autoRotate = proxyAutoRotate,
+                          rotateApiUrl = trimmedRotateUrl,
+                          proxyPoolRaw = proxyPoolRaw,
+                          poolIndex = 0
                         )
-                        if (!candidate.isValidEndpoint()) {
-                          proxyError = "Enter a valid host and port (1–65535)"
+                        val candidate = if (!rawCandidate.isValidEndpoint() && pool.isNotEmpty()) {
+                          val first = pool.first()
+                          proxyProtocol = first.protocol
+                          proxyHost = first.host
+                          proxyPort = first.port?.toString() ?: ""
+                          proxyUsername = first.username
+                          proxyPassword = first.password
+                          first.copy(
+                            enabled = true,
+                            autoRotate = proxyAutoRotate,
+                            rotateApiUrl = trimmedRotateUrl,
+                            proxyPoolRaw = proxyPoolRaw,
+                            poolIndex = 0
+                          )
                         } else {
+                          rawCandidate
+                        }
+                        if (!candidate.isValidEndpoint()) {
+                          proxyError = "Enter a valid host & port (1–65535) or Proxy Pool List"
+                        } else {
+                          proxyError = null
+                          isApplyingProxy = true
                           onApplyProxy(candidate) { error ->
+                            isApplyingProxy = false
                             proxyError = error
                           }
                         }
                       },
-                      enabled = isProxySupported,
+                      enabled = isProxySupported && !isApplyingProxy,
                       colors = ButtonDefaults.buttonColors(
                         containerColor = Color(0xFF059669),
                         contentColor = Color.White
@@ -1118,17 +1257,36 @@ fun SettingsDialog(
                         .height(48.dp)
                         .testTag("proxy_apply_button")
                     ) {
-                      Text(
-                        text = "Apply",
-                        fontFamily = SettingsButtonFont,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.5.sp,
-                        maxLines = 1
-                      )
+                      if (isApplyingProxy) {
+                        CircularProgressIndicator(
+                          color = Color.White,
+                          strokeWidth = 2.dp,
+                          modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                          text = "Testing...",
+                          fontFamily = SettingsButtonFont,
+                          fontWeight = FontWeight.Bold,
+                          maxLines = 1
+                        )
+                      } else {
+                        Text(
+                          text = "Apply",
+                          fontFamily = SettingsButtonFont,
+                          fontWeight = FontWeight.Bold,
+                          letterSpacing = 0.5.sp,
+                          maxLines = 1
+                        )
+                      }
                     }
 
                     OutlinedButton(
-                      onClick = onDisableProxy,
+                      onClick = {
+                        isApplyingProxy = false
+                        proxyError = null
+                        onDisableProxy()
+                      },
                       shape = RoundedCornerShape(12.dp),
                       border = BorderStroke(1.dp, Color(0xFFEF4444)),
                       colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFCA5A5)),

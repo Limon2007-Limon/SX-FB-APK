@@ -1,12 +1,16 @@
 package com.example
 
+import android.Manifest
+import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import android.webkit.WebView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,6 +32,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -53,7 +58,9 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 
@@ -166,16 +173,44 @@ fun ControlPanelScreen(
   var showSettingsDialog by remember { mutableStateOf(false) }
   var showClearConfirmDialog by remember { mutableStateOf(false) }
   var expandedSlotId by remember { mutableStateOf<Int?>(null) }
+  var isAutomationRunning by remember { mutableStateOf(false) }
+  var automationJob by remember { mutableStateOf<Job?>(null) }
+
+  DisposableEffect(Unit) {
+    onDispose {
+      automationJob?.cancel()
+      automationJob = null
+    }
+  }
+
+  val notificationPermissionLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.RequestPermission()
+  ) { /* Graceful whether granted or denied; snackbar alerts always show */ }
 
   LaunchedEffect(Unit) {
+    ProxyNotifier.ensureChannel(context)
     if (proxySettings.enabled && isProxySupported) {
-      ProxyManager.applyProxy(context, proxySettings) { success, message ->
+      ProxyManager.applyProxyWithVerification(
+        context = context,
+        settings = proxySettings,
+        isRotation = false,
+        sendNotification = true
+      ) { success, message ->
         proxyReady = true
-        if (!success) {
-          proxySettings = proxySettings.copy(enabled = false)
-          ProxyManager.saveSettings(context, proxySettings)
-          scope.launch { snackbarHostState.showSnackbar(message) }
+        if (success) {
+          proxySettings = ProxyManager.activeSettings
+        } else {
+          ProxyManager.disableProxy(context, keepFields = true) { _, _ ->
+            proxySettings = ProxyManager.activeSettings
+            ProxyNotifier.notifyFallbackToDevice(context, "Saved proxy failed • Using phone network")
+            scope.launch { snackbarHostState.showSnackbar("$message • Using phone network") }
+          }
         }
+      }
+    } else if (!proxySettings.enabled && isProxySupported) {
+      ProxyManager.disableProxy(context, keepFields = true) { _, _ ->
+        proxySettings = ProxyManager.activeSettings
+        proxyReady = true
       }
     }
   }
@@ -361,21 +396,33 @@ fun ControlPanelScreen(
         }
       },
       onApplyProxy = { newProxy, onError ->
-        ProxyManager.applyProxy(context, newProxy) { success, message ->
-          if (success) {
-            proxySettings = ProxyManager.activeSettings
-            proxyReady = true
-            showSettingsDialog = false
-            for (i in 1..10) {
-              val idx = i - 1
-              slots[idx] = slots[idx].copy(status = "Loading...", isRunning = true)
-              webViews[i]?.let { webView ->
-                loadUrlWithLanguage(webView, activeUrl, slotLanguages[i] ?: activeLanguage)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !ProxyNotifier.hasNotificationPermission(context)) {
+          notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        scope.launch {
+          ProxyManager.applyProxyWithVerification(
+            context = context,
+            settings = newProxy,
+            isRotation = false,
+            sendNotification = true
+          ) { success, message ->
+            if (success) {
+              proxySettings = ProxyManager.activeSettings
+              proxyReady = true
+              showSettingsDialog = false
+              for (i in 1..10) {
+                val idx = i - 1
+                slots[idx] = slots[idx].copy(status = "Loading...", isRunning = true)
+                webViews[i]?.let { webView ->
+                  loadUrlWithLanguage(webView, activeUrl, slotLanguages[i] ?: activeLanguage)
+                }
               }
+              scope.launch { snackbarHostState.showSnackbar(message) }
+            } else {
+              proxySettings = ProxyManager.activeSettings
+              onError(message)
+              scope.launch { snackbarHostState.showSnackbar(message) }
             }
-            scope.launch { snackbarHostState.showSnackbar(message) }
-          } else {
-            onError(message)
           }
         }
       },
@@ -391,8 +438,25 @@ fun ControlPanelScreen(
               loadUrlWithLanguage(webView, activeUrl, slotLanguages[i] ?: activeLanguage)
             }
           }
+          ProxyNotifier.notifyFallbackToDevice(context, message)
           scope.launch { snackbarHostState.showSnackbar(message) }
         }
+      },
+      onToggleAutoRotate = { enabled ->
+        if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !ProxyNotifier.hasNotificationPermission(context)) {
+          notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        proxySettings = ProxyManager.setAutoRotate(context, enabled)
+        val msg = if (enabled) {
+          if (proxySettings.hasRotateSource()) {
+            "Auto Proxy Rotation: ON"
+          } else {
+            "Auto Proxy Rotation: ON • Add Pool List or Rotate API URL"
+          }
+        } else {
+          "Auto Proxy Rotation: OFF"
+        }
+        scope.launch { snackbarHostState.showSnackbar(msg) }
       },
       onSaveNumbers = { numbers ->
         serialNumbers = numbers
@@ -704,15 +768,37 @@ fun ControlPanelScreen(
             }
           )
 
-          // START Button
+          // START / STOP Toggle Button (Smart Continuous Loop)
           DashboardButton(
-            text = "START",
-            icon = Icons.Default.Star,
-            gradient = Brush.horizontalGradient(listOf(Color(0xFF0F172A), Color(0xFF1E293B))),
-            borderColor = Color(0xFFFACC15),
-            textColor = Color(0xFFFACC15),
-            modifier = Modifier.weight(1f).padding(horizontal = 4.dp).testTag("start_button"),
+            text = if (isAutomationRunning) "STOP" else "START",
+            icon = if (isAutomationRunning) Icons.Default.Stop else Icons.Default.PlayArrow,
+            gradient = if (isAutomationRunning) {
+              Brush.horizontalGradient(listOf(Color(0xFF9F1239), Color(0xFFE11D48)))
+            } else {
+              Brush.horizontalGradient(listOf(Color(0xFF047857), Color(0xFF0D9488)))
+            },
+            borderColor = if (isAutomationRunning) Color(0xFFFDA4AF) else Color(0xFF5EEAD4),
+            textColor = Color.White,
+            modifier = Modifier
+              .weight(1f)
+              .padding(horizontal = 4.dp)
+              .testTag(if (isAutomationRunning) "stop_button" else "start_button"),
             onClick = {
+              if (isAutomationRunning) {
+                automationJob?.cancel()
+                automationJob = null
+                isAutomationRunning = false
+                for (i in slots.indices) {
+                  if (slots[i].status == "Automating...") {
+                    slots[i] = slots[i].copy(status = "Stopped", isRunning = false)
+                  }
+                }
+                scope.launch {
+                  snackbarHostState.showSnackbar("Automation stopped")
+                }
+                return@DashboardButton
+              }
+
               val targetUrl = when (automationMode) {
                 AutomationMode.FIND_MY_ACCOUNT -> URL_FIND_ACCOUNT
                 AutomationMode.CREATE_ACCOUNT -> URL_CREATE_ACCOUNT
@@ -732,45 +818,76 @@ fun ControlPanelScreen(
                 }
               }
               for (i in slots.indices) {
-                val slotId = i + 1
                 slots[i] = slots[i].copy(status = "Automating...", isRunning = true)
               }
-              scope.launch {
-                snackbarHostState.showSnackbar("Continuous smart automation started in ${automationMode.label} mode!")
-                // Run continuous loop until workflow completes or stopped
-                for (step in 1..15) {
-                  kotlinx.coroutines.delay(1200)
-                  val currentNumbers = serialNumbers
-                  val currentMode = automationMode
-                  val currentPassword = automationPassword
-                  for (i in slots.indices) {
-                    val slotId = i + 1
-                    webViews[slotId]?.let { webView ->
-                      AutomationManager.executeContinuousAutomation(
-                        webView = webView,
-                        slotId = slotId,
-                        serialNumbers = currentNumbers,
-                        automationMode = currentMode,
-                        configuredPassword = currentPassword,
-                        onNumberCategorized = { num, hasAccount ->
-                          if (hasAccount) {
-                            NumberListManager.addAccountFound(context, num)
-                            accountsFound = NumberListManager.loadAccountsFound(context)
-                          } else {
-                            NumberListManager.addNoAccount(context, num)
-                            noAccounts = NumberListManager.loadNoAccounts(context)
+              isAutomationRunning = true
+              automationJob?.cancel()
+              automationJob = scope.launch {
+                try {
+                  snackbarHostState.showSnackbar("Smart continuous automation started (${automationMode.label}) • Tap STOP to end")
+                  var step = 0
+                  var isRotatingProxy = false
+                  while (isActive && isAutomationRunning) {
+                    kotlinx.coroutines.delay(1400)
+                    if (!isActive || !isAutomationRunning) break
+                    step++
+                    if (proxySettings.autoRotate && proxySettings.hasRotateSource() && step > 1 && step % 4 == 0 && !isRotatingProxy) {
+                      isRotatingProxy = true
+                      launch {
+                        try {
+                          ProxyManager.rotateNextProxy(context, proxySettings) { rotatedOk, rotateMsg, updated ->
+                            proxySettings = updated
+                            scope.launch { snackbarHostState.showSnackbar(rotateMsg) }
+                            if (rotatedOk) {
+                              for (i in 1..10) {
+                                webViews[i]?.reload()
+                              }
+                            }
                           }
-                        },
-                        onNumberConsumed = { consumedNum ->
-                          val updatedList = serialNumbers.filterNot { it == consumedNum }
-                          if (updatedList.size != serialNumbers.size) {
-                            serialNumbers = updatedList
-                            NumberListManager.saveNumbers(context, updatedList)
-                          }
+                        } finally {
+                          isRotatingProxy = false
                         }
-                      )
+                      }
+                    }
+                    val currentNumbers = serialNumbers
+                    val currentMode = automationMode
+                    val currentPassword = automationPassword
+                    for (i in slots.indices) {
+                      if (!isActive || !isAutomationRunning) break
+                      val slotId = i + 1
+                      webViews[slotId]?.let { webView ->
+                        // Wait until page finishes loading before running automation on this slot
+                        if (webView.progress !in 1..99) {
+                          AutomationManager.executeContinuousAutomation(
+                            webView = webView,
+                            slotId = slotId,
+                            serialNumbers = currentNumbers,
+                            automationMode = currentMode,
+                            configuredPassword = currentPassword,
+                            onNumberCategorized = { num, hasAccount ->
+                              if (hasAccount) {
+                                NumberListManager.addAccountFound(context, num)
+                                accountsFound = NumberListManager.loadAccountsFound(context)
+                              } else {
+                                NumberListManager.addNoAccount(context, num)
+                                noAccounts = NumberListManager.loadNoAccounts(context)
+                              }
+                            },
+                            onNumberConsumed = { consumedNum ->
+                              val updatedList = serialNumbers.filterNot { it == consumedNum }
+                              if (updatedList.size != serialNumbers.size) {
+                                serialNumbers = updatedList
+                                NumberListManager.saveNumbers(context, updatedList)
+                              }
+                            }
+                          )
+                        }
+                      }
                     }
                   }
+                } finally {
+                  isAutomationRunning = false
+                  automationJob = null
                 }
               }
             }
@@ -814,6 +931,9 @@ fun ControlPanelScreen(
             borderColor = Color(0xFFFCA5A5),
             modifier = Modifier.weight(1f).padding(start = 4.dp).testTag("clear_button"),
             onClick = {
+              automationJob?.cancel()
+              automationJob = null
+              isAutomationRunning = false
               clearAllAppData(context) {
                 scope.launch {
                   for (i in 1..10) {

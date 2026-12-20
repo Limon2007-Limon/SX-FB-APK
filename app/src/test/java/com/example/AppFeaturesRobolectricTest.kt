@@ -213,6 +213,14 @@ class AppFeaturesRobolectricTest {
 
     val emptyScript = AutomationManager.buildSmartAutomationScript(0, emptyList(), AutomationMode.FIND_MY_ACCOUNT)
     assertTrue(emptyScript.contains("none") || emptyScript.contains("user_"))
+    assertTrue(script1.contains("setNativeValue"))
+    assertTrue(script1.contains("_valueTracker"))
+    assertTrue(script1.contains("missingRequiredField"))
+    assertTrue(script1.contains("findBestActionButton"))
+    assertTrue(script1.contains("Waiting for fields"))
+    assertTrue(script1.contains("isElementVisible"))
+    assertTrue(script0.contains("did_submit"))
+    assertTrue(script0.contains("HTMLInputElement.prototype"))
   }
 
   @Test
@@ -668,6 +676,102 @@ class AppFeaturesRobolectricTest {
 
     // Status shows numbers formatted in serial order
     composeTestRule.onNodeWithText("Successfully arranged", substring = true).performScrollTo().assertIsDisplayed()
+  }
+
+  @Test
+  fun `parseProxyPool parses valid pool entries removes duplicates and skips invalid lines`() {
+    val raw = """
+      1.2.3.4:8080
+      1.2.3.4:8080
+      socks5://5.6.7.8:1080
+      10.0.0.1:3128:user1:pass1, https://alice:secret@proxy.example.com:8443; bad-line
+    """.trimIndent()
+
+    val pool = parseProxyPool(raw, ProxyProtocol.HTTP)
+    assertEquals(4, pool.size)
+    assertEquals("1.2.3.4", pool[0].host)
+    assertEquals(8080, pool[0].port)
+    assertEquals(ProxyProtocol.SOCKS5, pool[1].protocol)
+    assertEquals("user1", pool[2].username)
+    assertEquals("pass1", pool[2].password)
+    assertEquals(ProxyProtocol.HTTPS, pool[3].protocol)
+    assertEquals("alice", pool[3].username)
+  }
+
+  @Test
+  fun `ProxyManager persists autoRotate pool and rotateApiUrl and handles device fallback summary`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val settings = ProxySettings(
+      enabled = false,
+      protocol = ProxyProtocol.HTTP,
+      host = "1.2.3.4",
+      port = 8080,
+      autoRotate = false,
+      rotateApiUrl = "https://proxy.example.com/rotate?key=abc",
+      proxyPoolRaw = "1.2.3.4:8080\n5.6.7.8:3128",
+      poolIndex = 1
+    )
+    assertEquals("OFF (Phone Network)", settings.displaySummary())
+    assertTrue(settings.hasRotateSource())
+
+    ProxyManager.saveSettings(context, settings)
+    val loaded = ProxyManager.loadSavedSettings(context)
+    assertEquals(settings, loaded)
+
+    val turnedOn = ProxyManager.setAutoRotate(context, true)
+    assertTrue(turnedOn.autoRotate)
+    assertEquals("OFF • Rotate Ready", turnedOn.displaySummary())
+
+    val turnedOff = ProxyManager.setAutoRotate(context, false)
+    assertFalse(turnedOff.autoRotate)
+
+    // Verify ProxyNotifier creates channel and handles connect/fail/fallback safely
+    ProxyNotifier.ensureChannel(context)
+    ProxyNotifier.notifyConnected(context, "1.2.3.4:8080", rotated = false)
+    ProxyNotifier.notifyFailed(context, "1.2.3.4:8080", "Connection timed out")
+    ProxyNotifier.notifyFallbackToDevice(context, "Using phone network")
+  }
+
+  @Test
+  fun `SettingsDialog Rotate button toggles ON and OFF and shows pool and Rotate API URL fields`() {
+    val toggleHistory = mutableListOf<Boolean>()
+    composeTestRule.setContent {
+      MyApplicationTheme(darkTheme = true) {
+        SettingsDialog(
+          userAgentMode = UserAgentMode.ANDROID,
+          currentUrl = "https://m.facebook.com/reg/",
+          proxySettings = ProxySettings(autoRotate = false),
+          isProxySupported = true,
+          serialNumbers = emptyList(),
+          onSelectUserAgent = {},
+          onLoadCustomUrl = {},
+          onApplyProxy = { _, _ -> },
+          onDisableProxy = {},
+          onToggleAutoRotate = { toggleHistory.add(it) },
+          onSaveNumbers = {},
+          onClearNumbers = {},
+          onDismiss = {}
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    // Compact Rotate button toggles ON then OFF
+    composeTestRule.onNodeWithTag("auto_rotate_proxy_button").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithText("Rotate").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("auto_rotate_proxy_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("Rotate ON").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("auto_rotate_proxy_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("Rotate").assertIsDisplayed()
+    assertEquals(listOf(true, false), toggleHistory)
+
+    // Expand proxy panel and verify Proxy Pool List & Rotate API URL fields exist
+    composeTestRule.onNodeWithTag("proxy_settings_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("proxy_pool_input").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("proxy_rotate_url_input").performScrollTo().assertIsDisplayed()
   }
 }
 
