@@ -129,6 +129,272 @@ object AutomationManager {
             }
           }
 
+          function getButtonText(el) {
+            return (el.innerText || el.textContent || el.value || el.getAttribute('aria-label') || el.name || el.id || '')
+              .replace(/\s+/g, ' ')
+              .toLowerCase()
+              .trim();
+          }
+
+          function clickElementSafely(el, delayMs) {
+            if (!el) return false;
+            el.setAttribute('data-sxfb-last-click', String(Date.now()));
+            setTimeout(() => {
+              try {
+                if (el.scrollIntoView) {
+                  el.scrollIntoView({ block: 'center', behavior: 'instant' });
+                }
+                if (typeof el.focus === 'function') el.focus();
+                if (window.PointerEvent) {
+                  el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
+                }
+                el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+                if (window.PointerEvent) {
+                  el.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true }));
+                }
+                el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true }));
+                el.click();
+              } catch (e) {
+                try { el.click(); } catch (err) {}
+              }
+            }, delayMs);
+            return true;
+          }
+
+          // 0. Priority-0 Smart Dialog / Popup / Message Handler
+          // Detects confirmation dialogs (e.g. "You're setting your birthday..." Cancel / OK),
+          // cookie/terms prompts, retryable error popups, and app-upsell overlays BEFORE form scanning.
+          function findActiveDialogs() {
+            const found = [];
+            const seen = new Set();
+            const addIfValid = (el, baseBoost) => {
+              if (!el || seen.has(el) || el === document.body || el === document.documentElement) return;
+              if (!isElementVisible(el)) return;
+              const txt = (el.innerText || el.textContent || '').trim();
+              if (!txt || txt.length < 2) return;
+              seen.add(el);
+              let z = 0;
+              try {
+                const parsedZ = parseInt(window.getComputedStyle(el).zIndex || '0', 10);
+                if (!isNaN(parsedZ)) z = parsedZ;
+              } catch (e) {}
+              const rect = el.getBoundingClientRect();
+              const area = rect.width * rect.height;
+              found.push({ el, z, area, boost: baseBoost });
+            };
+
+            const semanticDialogs = document.querySelectorAll(
+              '[role="dialog"], [role="alertdialog"], [aria-modal="true"], dialog[open], [data-sigil*="dialog" i], [data-sigil*="popup" i]'
+            );
+            semanticDialogs.forEach(el => addIfValid(el, 1000));
+
+            if (found.length === 0) {
+              const styledModals = document.querySelectorAll(
+                '[class*="modal" i], [class*="dialog" i], [class*="popup" i], [id*="dialog" i], [id*="modal" i]'
+              );
+              styledModals.forEach(el => {
+                const rect = el.getBoundingClientRect();
+                if (rect.width >= 180 && rect.height >= 70 && rect.height <= window.innerHeight * 0.96) {
+                  addIfValid(el, 500);
+                }
+              });
+            }
+
+            if (found.length === 0) {
+              const allNodes = Array.from(document.querySelectorAll('div, section, aside'));
+              const vpArea = Math.max(1, window.innerWidth * window.innerHeight);
+              for (const el of allNodes) {
+                if (!isElementVisible(el)) continue;
+                let style;
+                try { style = window.getComputedStyle(el); } catch (e) { continue; }
+                if (style.position !== 'fixed' && style.position !== 'absolute') continue;
+                const z = parseInt(style.zIndex || '0', 10);
+                if (isNaN(z) || z < 5) continue;
+                const rect = el.getBoundingClientRect();
+                const area = rect.width * rect.height;
+                if (rect.width < 180 || rect.height < 80 || area > vpArea * 0.92) continue;
+                const txt = (el.innerText || '').toLowerCase();
+                if (txt.length > 600) continue;
+                const hasActionPair =
+                  (txt.includes('ok') && txt.includes('cancel')) ||
+                  (txt.includes('confirm') && txt.includes('cancel')) ||
+                  (txt.includes('agree') && (txt.includes('cancel') || txt.includes('decline'))) ||
+                  (txt.includes('try again')) ||
+                  (txt.includes('not now')) ||
+                  (txt.includes('allow all')) ||
+                  (txt.includes('accept all'));
+                if (hasActionPair) {
+                  addIfValid(el, 250);
+                }
+              }
+            }
+
+            // Sort: highest priority boost, then highest z-index, then smallest focused card
+            found.sort((a, b) => {
+              if (b.boost !== a.boost) return b.boost - a.boost;
+              if (b.z !== a.z) return b.z - a.z;
+              return a.area - b.area;
+            });
+            return found.map(item => item.el);
+          }
+
+          function handleActiveDialogOrPopup() {
+            const dialogs = findActiveDialogs();
+            if (dialogs.length === 0) return false;
+
+            const appUpsellPatterns = [
+              'open in app', 'open app', 'get the app', 'use the app', 'download the app',
+              'install app', 'install the app', 'turn on notifications', 'enable notifications',
+              'add to home screen', 'save login info', 'save your login info', 'save password',
+              'remember password', 'switch to the app', 'get facebook app', 'use facebook app'
+            ];
+            const retryErrorPatterns = [
+              'something went wrong', 'try again', 'error occurred', 'please try again',
+              'network error', 'connection lost', 'session expired', 'couldn\'t connect',
+              'could not connect', 'unable to load', 'reload page', 'আবার চেষ্টা করুন'
+            ];
+
+            const dismissKeywords = [
+              'not now', 'continue in browser', 'continue on web', 'stay on web',
+              'no thanks', 'maybe later', 'skip', 'later', 'no', 'dismiss',
+              'cancel', 'close', 'এখন নয়', 'পরে', 'না', 'বাতিল'
+            ];
+            const retryKeywords = [
+              'try again', 'retry', 'reload', 'refresh', 'ok', 'continue',
+              'আবার চেষ্টা করুন', 'ঠিক আছে', 'চালিয়ে যান', 'إعادة المحاولة'
+            ];
+            const confirmKeywords = [
+              'ok', 'okay', 'confirm', 'yes', 'i agree', 'agree', 'accept all', 'accept',
+              'allow all', 'allow', 'got it', 'continue', 'next', 'save', 'proceed',
+              'submit', 'done', 'keep going', 'yes, continue', 'use this',
+              'ঠিক আছে', 'হ্যাঁ', 'সম্মত', 'নিশ্চিত', 'চালিয়ে যান', 'পরবর্তী', 'এগিয়ে যান',
+              'ठीक है', 'हाँ', 'सहमत', 'आगे', 'موافق', 'حسناً', 'نعم', 'متابعة', 'التالي',
+              'confirmar', 'aceptar', 'sí', 'd\'accord', 'oui', 'setuju', 'ya', 'lanjut'
+            ];
+            const negativeKeywords = [
+              'cancel', 'no', 'back', 'previous', 'close', 'dismiss', 'decline',
+              'reject', 'deny', 'don\'t allow', 'dont allow', 'never', 'learn more',
+              'বাতিল', 'না', 'পিছনে', 'रद्द करें', 'إلغاء'
+            ];
+
+            const now = Date.now();
+            for (const dialog of dialogs) {
+              const dialogText = (dialog.innerText || dialog.textContent || '').replace(/\s+/g, ' ').toLowerCase().trim();
+              if (!dialogText) continue;
+
+              // Do not auto-dismiss manual verification / OTP / CAPTCHA dialogs blindly
+              if (dialogText.includes('captcha') || dialogText.includes('verification code') || dialogText.includes('enter the code') || dialogText.includes('confirmation code')) {
+                continue;
+              }
+
+              const isUpsell = appUpsellPatterns.some(p => dialogText.includes(p));
+              const isRetryError = retryErrorPatterns.some(p => dialogText.includes(p));
+              const preferredKeywords = isUpsell
+                ? dismissKeywords
+                : isRetryError
+                  ? retryKeywords
+                  : confirmKeywords;
+
+              // Collect both semantic interactive buttons and Bloks-style clickable divs/spans
+              const rawCandidates = Array.from(dialog.querySelectorAll(
+                'button, input[type="submit"], input[type="button"], [role="button"], a, [tabindex], [onclick]'
+              ));
+              // Fallback: leaf text elements (handles classic m.facebook dialogs where "OK" is a plain span/div)
+              if (rawCandidates.length === 0 || !isUpsell) {
+                const textNodes = dialog.querySelectorAll('span, div');
+                for (const tn of textNodes) {
+                  if (tn.children.length === 0) {
+                    const t = (tn.textContent || '').replace(/\s+/g, ' ').toLowerCase().trim();
+                    if (t.length > 0 && t.length <= 24 && preferredKeywords.includes(t)) {
+                      rawCandidates.push(tn);
+                    }
+                  }
+                }
+              }
+
+              let bestBtn = null;
+              let bestScore = -1;
+              for (const btn of rawCandidates) {
+                if (!isElementVisible(btn)) continue;
+                if (btn.disabled || btn.getAttribute('aria-disabled') === 'true') continue;
+                const lastClick = parseInt(btn.getAttribute('data-sxfb-last-click') || '0', 10);
+                if (now - lastClick < 1000) continue;
+
+                const txt = getButtonText(btn);
+                if (!txt || txt.length > 36) continue;
+
+                if (!isUpsell && negativeKeywords.some(nk => txt === nk || (txt.startsWith(nk + ' ') && txt.length < 20))) {
+                  continue;
+                }
+
+                let score = -1;
+                for (let idx = 0; idx < preferredKeywords.length; idx++) {
+                  const kw = preferredKeywords[idx];
+                  if (txt === kw) {
+                    score = 120 - Math.min(idx * 2, 30);
+                    break;
+                  } else if (txt.includes(kw) && txt.length <= kw.length + 14) {
+                    score = 80 - Math.min(idx * 2, 25);
+                    break;
+                  }
+                }
+                if (score < 0) continue;
+
+                const tag = (btn.tagName || '').toLowerCase();
+                if (tag === 'button' || (tag === 'input' && (btn.type === 'submit' || btn.type === 'button'))) {
+                  score += 20;
+                } else if (btn.getAttribute('role') === 'button') {
+                  score += 15;
+                } else if (tag === 'a') {
+                  score += 10;
+                }
+
+                if (score > bestScore) {
+                  bestScore = score;
+                  bestBtn = btn;
+                }
+              }
+
+              if (bestBtn) {
+                clickElementSafely(bestBtn, 200);
+                return true;
+              }
+            }
+
+            return false;
+          }
+
+          if (handleActiveDialogOrPopup()) {
+            return 'Dialog handled';
+          }
+
+          // Select a sensible radio option on choice screens (e.g. Gender screen in Create Account)
+          function handleUncheckedRadioGroups() {
+            if (mode !== 'create_account' && mode !== 'default') return false;
+            const radios = Array.from(document.querySelectorAll('input[type="radio"]')).filter(r => !r.disabled && isElementVisible(r));
+            if (radios.length < 2) return false;
+            const groups = {};
+            for (const r of radios) {
+              const gName = r.name || '__default__';
+              if (!groups[gName]) groups[gName] = [];
+              groups[gName].push(r);
+            }
+            let selectedAny = false;
+            Object.values(groups).forEach(group => {
+              if (group.some(r => r.checked)) return;
+              // Prefer Female/Male standard option rather than Custom which opens extra inputs
+              const preferred = group.find(r => {
+                const hint = ((r.value || '') + ' ' + (r.id || '') + ' ' + (r.parentElement ? r.parentElement.innerText : '')).toLowerCase();
+                return hint.includes('male') || hint.includes('female') || hint.includes('পুরুষ') || hint.includes('মহিলা');
+              }) || group[0];
+              if (preferred) {
+                clickElementSafely(preferred, 100);
+                selectedAny = true;
+              }
+            });
+            return selectedAny;
+          }
+
           // Native Value Setter bypasses React/Vue/SPA overridden value descriptors and resets _valueTracker
           function setNativeValue(element, value) {
             const proto = element.tagName === 'TEXTAREA'
@@ -495,6 +761,9 @@ object AutomationManager {
 
           if (filledAny) {
             statusResult = 'Action executed';
+          } else if (handleUncheckedRadioGroups()) {
+            statusResult = 'Action executed';
+            return statusResult;
           }
 
           // Strict Fill-Before-Click gate: never click submit/next if any known target/required box is still empty
@@ -508,21 +777,15 @@ object AutomationManager {
             'help', 'learn more', 'privacy', 'terms', 'cookie', 'forgot', 'forgotten',
             'switch account', 'change', 'edit', 'show password', 'hide password',
             'clear', 'remove', 'delete', 'menu', 'language', 'log out', 'logout',
+            'use date of birth', 'use email',
             'বাতিল', 'পিছনে', 'সাহায্য', 'ভুলে গেছেন'
           ];
 
           const modePrimaryKeywords = mode === 'find_my_account'
-            ? ['search', 'find account', 'find your account', 'did_submit', 'continue', 'next', 'submit', 'খুঁজুন', 'অনুসন্ধান', 'بحث', 'بحث عن حسابك', 'खोजें']
+            ? ['search', 'find account', 'find your account', 'did_submit', 'continue', 'next', 'ok', 'confirm', 'yes', 'try again', 'retry', 'submit', 'allow all', 'accept all', 'got it', 'খুঁজুন', 'অনুসন্ধান', 'ঠিক আছে', 'আবার চেষ্টা করুন', 'بحث', 'بحث عن حسابك', 'खोजें']
             : mode === 'create_account'
-              ? ['sign up', 'create account', 'create new account', 'register', 'next', 'continue', 'get started', 'agree', 'accept', 'confirm', 'submit', 'done', 'create', 'নিবন্ধন', 'পরবর্তী', 'এগিয়ে যান', 'চালিয়ে যান', 'إنشاء', 'تسجيل', 'التالي', 'متابعة']
-              : ['submit', 'continue', 'next', 'search', 'sign up', 'register', 'log in', 'login', 'get started', 'confirm', 'agree', 'accept', 'done', 'ok', 'পরবর্তী', 'অনুসন্ধান', 'খুঁজুন', 'এগিয়ে যান', 'চালিয়ে যান'];
-
-          function getButtonText(el) {
-            return (el.innerText || el.textContent || el.value || el.getAttribute('aria-label') || el.name || el.id || '')
-              .replace(/\s+/g, ' ')
-              .toLowerCase()
-              .trim();
-          }
+              ? ['sign up', 'create account', 'create new account', 'register', 'next', 'continue', 'ok', 'confirm', 'yes', 'i agree', 'agree', 'accept all', 'accept', 'allow all', 'allow', 'got it', 'get started', 'save', 'proceed', 'try again', 'retry', 'submit', 'done', 'create', 'use mobile number', 'use phone number', 'নিবন্ধন', 'পরবর্তী', 'এগিয়ে যান', 'চালিয়ে যান', 'ঠিক আছে', 'সম্মত', 'হ্যাঁ', 'إنشاء', 'تسجيل', 'التالي', 'متابعة', 'موافق', 'حسناً']
+              : ['submit', 'continue', 'next', 'ok', 'confirm', 'yes', 'search', 'sign up', 'register', 'log in', 'login', 'get started', 'i agree', 'agree', 'accept all', 'accept', 'allow all', 'allow', 'got it', 'save', 'proceed', 'try again', 'retry', 'done', 'পরবর্তী', 'অনুসন্ধান', 'খুঁজুন', 'এগিয়ে যান', 'চালিয়ে যান', 'ঠিক আছে'];
 
           function findBestActionButton() {
             const candidates = Array.from(document.querySelectorAll('button, input[type="submit"], input[type="button"], [role="button"], a[role="button"]'));
@@ -597,26 +860,7 @@ object AutomationManager {
           let clickedButton = false;
 
           if (targetButton) {
-            targetButton.setAttribute('data-sxfb-last-click', String(Date.now()));
-            setTimeout(() => {
-              try {
-                if (targetButton.scrollIntoView) {
-                  targetButton.scrollIntoView({ block: 'center', behavior: 'instant' });
-                }
-                if (typeof targetButton.focus === 'function') targetButton.focus();
-                if (window.PointerEvent) {
-                  targetButton.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
-                }
-                targetButton.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
-                if (window.PointerEvent) {
-                  targetButton.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true }));
-                }
-                targetButton.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true }));
-                targetButton.click();
-              } catch (e) {
-                try { targetButton.click(); } catch (err) {}
-              }
-            }, filledAny ? 350 : 180);
+            clickElementSafely(targetButton, filledAny ? 350 : 180);
             clickedButton = true;
           }
 

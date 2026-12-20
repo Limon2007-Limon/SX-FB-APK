@@ -7,6 +7,7 @@ import android.view.MotionEvent
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.HttpAuthHandler
+import android.webkit.JsResult
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -67,6 +68,7 @@ fun createInteractiveWebView(
   initialUrl: String,
   userAgentMode: UserAgentMode = UserAgentMode.ANDROID,
   language: AppLanguage = LanguageManager.DEFAULT_LANGUAGE,
+  shouldAutoHandleDialogs: () -> Boolean = { false },
   onStatusChange: (String, Boolean) -> Unit
 ): WebView {
   return WebView(context).apply {
@@ -99,7 +101,43 @@ fun createInteractiveWebView(
       setAcceptThirdPartyCookies(webViewInstance, true)
     }
 
-    webChromeClient = WebChromeClient()
+    webChromeClient = object : WebChromeClient() {
+      override fun onJsAlert(
+        view: WebView?,
+        url: String?,
+        message: String?,
+        result: JsResult?
+      ): Boolean {
+        if (shouldAutoHandleDialogs()) {
+          result?.confirm()
+          return true
+        }
+        return super.onJsAlert(view, url, message, result)
+      }
+
+      override fun onJsConfirm(
+        view: WebView?,
+        url: String?,
+        message: String?,
+        result: JsResult?
+      ): Boolean {
+        if (shouldAutoHandleDialogs()) {
+          val lower = message?.lowercase() ?: ""
+          val isDistraction = lower.contains("open app") ||
+            lower.contains("open in app") ||
+            lower.contains("download app") ||
+            lower.contains("install app") ||
+            lower.contains("save password")
+          if (isDistraction) {
+            result?.cancel()
+          } else {
+            result?.confirm()
+          }
+          return true
+        }
+        return super.onJsConfirm(view, url, message, result)
+      }
+    }
     webViewClient = object : WebViewClient() {
       private var lastAuthSignature: String? = null
 

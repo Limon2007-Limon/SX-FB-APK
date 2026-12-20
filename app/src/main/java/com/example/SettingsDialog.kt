@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FormatListNumbered
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.UploadFile
@@ -91,6 +93,10 @@ fun SettingsDialog(
   onSaveAutomationPassword: (String) -> Unit = {},
   automationMode: AutomationMode = AutomationMode.FIND_MY_ACCOUNT,
   onSelectAutomationMode: (AutomationMode) -> Unit = {},
+  automationDelaySeconds: Int = DEFAULT_AUTOMATION_DELAY_SECONDS,
+  onSelectAutomationDelay: (Int) -> Unit = {},
+  activeWindowCount: Int = DEFAULT_ACTIVE_WINDOW_COUNT,
+  onSelectActiveWindowCount: (Int) -> Unit = {},
   accountsFound: List<String> = emptyList(),
   noAccounts: List<String> = emptyList(),
   onExportAccountsFound: (Uri) -> Unit = {},
@@ -108,6 +114,8 @@ fun SettingsDialog(
   var showNumbersPanel by remember { mutableStateOf(false) }
   var showFindAccountFilesDialog by remember { mutableStateOf(false) }
   var showModePanel by remember { mutableStateOf(false) }
+  var selectedDelaySeconds by remember(automationDelaySeconds) { mutableStateOf(automationDelaySeconds) }
+  var selectedActiveWindows by remember(activeWindowCount) { mutableStateOf(activeWindowCount) }
   var languageStatus by remember { mutableStateOf<String?>(null) }
 
   var proxyProtocol by remember(proxySettings) { mutableStateOf(proxySettings.protocol) }
@@ -560,6 +568,204 @@ fun SettingsDialog(
                   }
                 )
               }
+            }
+          }
+
+          // Feature #1: Automation Speed / Delay Control (1s / 2s / 3s / 5s)
+          Surface(
+            color = Color(0xFF0A1020),
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(1.dp, Color(0xFF38BDF8).copy(alpha = 0.4f)),
+            modifier = Modifier.fillMaxWidth().testTag("automation_delay_card")
+          ) {
+            Column(
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+              verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+              ) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                  Icon(
+                    imageVector = Icons.Default.Speed,
+                    contentDescription = "Automation Speed",
+                    tint = Color(0xFF38BDF8),
+                    modifier = Modifier.size(18.dp)
+                  )
+                  Text(
+                    text = "Speed / Delay",
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold
+                  )
+                }
+                Surface(
+                  color = Color(0xFF0284C7).copy(alpha = 0.25f),
+                  shape = RoundedCornerShape(999.dp),
+                  border = BorderStroke(1.dp, Color(0xFF38BDF8).copy(alpha = 0.6f))
+                ) {
+                  Text(
+                    text = "${selectedDelaySeconds}s",
+                    color = Color(0xFF7DD3FC),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                  )
+                }
+              }
+
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+              ) {
+                AUTOMATION_DELAY_OPTIONS.forEach { seconds ->
+                  val isSelected = selectedDelaySeconds == seconds
+                  Box(
+                    modifier = Modifier
+                      .weight(1f)
+                      .heightIn(min = 48.dp)
+                      .clip(RoundedCornerShape(10.dp))
+                      .background(
+                        if (isSelected) {
+                          Brush.horizontalGradient(listOf(Color(0xFF0284C7), Color(0xFF06B6D4)))
+                        } else {
+                          Brush.horizontalGradient(listOf(Color(0xFF111C33), Color(0xFF111C33)))
+                        }
+                      )
+                      .border(
+                        width = if (isSelected) 1.5.dp else 1.dp,
+                        color = if (isSelected) Color(0xFF7DD3FC) else Color(0xFF334155),
+                        shape = RoundedCornerShape(10.dp)
+                      )
+                      .clickable {
+                        selectedDelaySeconds = seconds
+                        onSelectAutomationDelay(seconds)
+                      }
+                      .testTag("automation_delay_${seconds}s_button"),
+                    contentAlignment = Alignment.Center
+                  ) {
+                    Text(
+                      text = "${seconds}s",
+                      color = if (isSelected) Color.White else Color(0xFF94A3B8),
+                      fontSize = 13.sp,
+                      fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                    )
+                  }
+                }
+              }
+
+              Text(
+                text = "Higher delay helps prevent pages from sticking on slow networks or proxies.",
+                color = Color(0xFF94A3B8),
+                fontSize = 11.sp,
+                lineHeight = 14.sp
+              )
+            }
+          }
+
+          // Feature #2: Active Windows Count Control (2 / 4 / 6 / 10)
+          Surface(
+            color = Color(0xFF0A1020),
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.4f)),
+            modifier = Modifier.fillMaxWidth().testTag("active_windows_card")
+          ) {
+            Column(
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+              verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+              ) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                  Icon(
+                    imageVector = Icons.Default.GridView,
+                    contentDescription = "Active Windows",
+                    tint = Color(0xFF34D399),
+                    modifier = Modifier.size(18.dp)
+                  )
+                  Text(
+                    text = "Active Windows",
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold
+                  )
+                }
+                Surface(
+                  color = Color(0xFF059669).copy(alpha = 0.25f),
+                  shape = RoundedCornerShape(999.dp),
+                  border = BorderStroke(1.dp, Color(0xFF34D399).copy(alpha = 0.6f))
+                ) {
+                  Text(
+                    text = "$selectedActiveWindows Slots",
+                    color = Color(0xFF6EE7B7),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                  )
+                }
+              }
+
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+              ) {
+                ACTIVE_WINDOW_OPTIONS.forEach { count ->
+                  val isSelected = selectedActiveWindows == count
+                  Box(
+                    modifier = Modifier
+                      .weight(1f)
+                      .heightIn(min = 48.dp)
+                      .clip(RoundedCornerShape(10.dp))
+                      .background(
+                        if (isSelected) {
+                          Brush.horizontalGradient(listOf(Color(0xFF047857), Color(0xFF10B981)))
+                        } else {
+                          Brush.horizontalGradient(listOf(Color(0xFF111C33), Color(0xFF111C33)))
+                        }
+                      )
+                      .border(
+                        width = if (isSelected) 1.5.dp else 1.dp,
+                        color = if (isSelected) Color(0xFF6EE7B7) else Color(0xFF334155),
+                        shape = RoundedCornerShape(10.dp)
+                      )
+                      .clickable {
+                        selectedActiveWindows = count
+                        onSelectActiveWindowCount(count)
+                      }
+                      .testTag("active_windows_${count}_button"),
+                    contentAlignment = Alignment.Center
+                  ) {
+                    Text(
+                      text = "$count",
+                      color = if (isSelected) Color.White else Color(0xFF94A3B8),
+                      fontSize = 13.sp,
+                      fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                    )
+                  }
+                }
+              }
+
+              Text(
+                text = "Runs automation on Windows #1 to #$selectedActiveWindows to keep the app smooth.",
+                color = Color(0xFF94A3B8),
+                fontSize = 11.sp,
+                lineHeight = 14.sp
+              )
             }
           }
         }

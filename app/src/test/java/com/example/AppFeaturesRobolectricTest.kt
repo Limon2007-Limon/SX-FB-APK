@@ -221,6 +221,13 @@ class AppFeaturesRobolectricTest {
     assertTrue(script1.contains("isElementVisible"))
     assertTrue(script0.contains("did_submit"))
     assertTrue(script0.contains("HTMLInputElement.prototype"))
+    assertTrue(script1.contains("handleActiveDialogOrPopup"))
+    assertTrue(script1.contains("findActiveDialogs"))
+    assertTrue(script1.contains("Dialog handled"))
+    assertTrue(script1.contains("handleUncheckedRadioGroups"))
+    assertTrue(script1.contains("appUpsellPatterns"))
+    assertTrue(script1.contains("retryErrorPatterns"))
+    assertTrue(script1.contains("use date of birth"))
   }
 
   @Test
@@ -772,6 +779,72 @@ class AppFeaturesRobolectricTest {
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("proxy_pool_input").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("proxy_rotate_url_input").performScrollTo().assertIsDisplayed()
+  }
+
+  @Test
+  fun `NumberListManager persists automation delay and active window count with safe fallbacks`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    context.getSharedPreferences("sxfb_numbers_prefs", Context.MODE_PRIVATE).edit()
+      .remove("automation_delay_seconds")
+      .remove("active_window_count")
+      .apply()
+
+    assertEquals(DEFAULT_AUTOMATION_DELAY_SECONDS, NumberListManager.loadAutomationDelaySeconds(context))
+    assertEquals(DEFAULT_ACTIVE_WINDOW_COUNT, NumberListManager.loadActiveWindowCount(context))
+
+    NumberListManager.saveAutomationDelaySeconds(context, 5)
+    NumberListManager.saveActiveWindowCount(context, 4)
+    assertEquals(5, NumberListManager.loadAutomationDelaySeconds(context))
+    assertEquals(4, NumberListManager.loadActiveWindowCount(context))
+
+    // Invalid values fall back safely to defaults
+    NumberListManager.saveAutomationDelaySeconds(context, 99)
+    NumberListManager.saveActiveWindowCount(context, 99)
+    assertEquals(DEFAULT_AUTOMATION_DELAY_SECONDS, NumberListManager.loadAutomationDelaySeconds(context))
+    assertEquals(DEFAULT_ACTIVE_WINDOW_COUNT, NumberListManager.loadActiveWindowCount(context))
+  }
+
+  @Test
+  fun `SettingsDialog Speed Delay and Active Windows buttons select and trigger callbacks`() {
+    val selectedDelays = mutableListOf<Int>()
+    val selectedCounts = mutableListOf<Int>()
+
+    composeTestRule.setContent {
+      MyApplicationTheme(darkTheme = true) {
+        SettingsDialog(
+          userAgentMode = UserAgentMode.ANDROID,
+          currentUrl = "https://m.facebook.com/reg/",
+          proxySettings = ProxySettings(),
+          isProxySupported = true,
+          serialNumbers = emptyList(),
+          onSelectUserAgent = {},
+          onLoadCustomUrl = {},
+          onApplyProxy = { _, _ -> },
+          onDisableProxy = {},
+          onSaveNumbers = {},
+          onClearNumbers = {},
+          automationDelaySeconds = 2,
+          onSelectAutomationDelay = { selectedDelays.add(it) },
+          activeWindowCount = 10,
+          onSelectActiveWindowCount = { selectedCounts.add(it) },
+          onDismiss = {}
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("automation_delay_card").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("automation_delay_5s_button").performScrollTo().performClick()
+    composeTestRule.onNodeWithTag("automation_delay_1s_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(listOf(5, 1), selectedDelays)
+
+    composeTestRule.onNodeWithTag("active_windows_card").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("active_windows_4_button").performScrollTo().performClick()
+    composeTestRule.onNodeWithTag("active_windows_6_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(listOf(4, 6), selectedCounts)
+    composeTestRule.onNodeWithText("6 Slots").performScrollTo().assertIsDisplayed()
   }
 }
 

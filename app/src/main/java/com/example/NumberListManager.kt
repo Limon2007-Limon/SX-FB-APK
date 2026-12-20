@@ -11,6 +11,13 @@ private const val KEY_AUTOMATION_MODE = "automation_mode"
 private const val KEY_AUTOMATION_PASSWORD = "automation_password"
 private const val KEY_ACCOUNTS_FOUND = "accounts_found"
 private const val KEY_NO_ACCOUNTS = "no_accounts"
+private const val KEY_AUTOMATION_DELAY_SECONDS = "automation_delay_seconds"
+private const val KEY_ACTIVE_WINDOW_COUNT = "active_window_count"
+
+const val DEFAULT_AUTOMATION_DELAY_SECONDS = 2
+const val DEFAULT_ACTIVE_WINDOW_COUNT = 10
+val AUTOMATION_DELAY_OPTIONS = listOf(1, 2, 3, 5)
+val ACTIVE_WINDOW_OPTIONS = listOf(2, 4, 6, 10)
 
 const val FILE_ACCOUNTS_FOUND = "facebook_accounts_found.txt"
 const val FILE_NO_ACCOUNTS = "facebook_no_accounts.txt"
@@ -67,6 +74,32 @@ object NumberListManager {
   fun saveAutomationPassword(context: Context, password: String) {
     context.getSharedPreferences(PREFS_NUMBERS, Context.MODE_PRIVATE).edit()
       .putString(KEY_AUTOMATION_PASSWORD, password)
+      .apply()
+  }
+
+  fun loadAutomationDelaySeconds(context: Context): Int {
+    val prefs = context.getSharedPreferences(PREFS_NUMBERS, Context.MODE_PRIVATE)
+    val saved = prefs.getInt(KEY_AUTOMATION_DELAY_SECONDS, DEFAULT_AUTOMATION_DELAY_SECONDS)
+    return if (saved in AUTOMATION_DELAY_OPTIONS) saved else DEFAULT_AUTOMATION_DELAY_SECONDS
+  }
+
+  fun saveAutomationDelaySeconds(context: Context, seconds: Int) {
+    val sanitized = if (seconds in AUTOMATION_DELAY_OPTIONS) seconds else DEFAULT_AUTOMATION_DELAY_SECONDS
+    context.getSharedPreferences(PREFS_NUMBERS, Context.MODE_PRIVATE).edit()
+      .putInt(KEY_AUTOMATION_DELAY_SECONDS, sanitized)
+      .apply()
+  }
+
+  fun loadActiveWindowCount(context: Context): Int {
+    val prefs = context.getSharedPreferences(PREFS_NUMBERS, Context.MODE_PRIVATE)
+    val saved = prefs.getInt(KEY_ACTIVE_WINDOW_COUNT, DEFAULT_ACTIVE_WINDOW_COUNT)
+    return if (saved in ACTIVE_WINDOW_OPTIONS) saved else DEFAULT_ACTIVE_WINDOW_COUNT
+  }
+
+  fun saveActiveWindowCount(context: Context, count: Int) {
+    val sanitized = if (count in ACTIVE_WINDOW_OPTIONS) count else DEFAULT_ACTIVE_WINDOW_COUNT
+    context.getSharedPreferences(PREFS_NUMBERS, Context.MODE_PRIVATE).edit()
+      .putInt(KEY_ACTIVE_WINDOW_COUNT, sanitized)
       .apply()
   }
 

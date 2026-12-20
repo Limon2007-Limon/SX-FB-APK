@@ -161,6 +161,12 @@ fun ControlPanelScreen(
   var proxyReady by remember { mutableStateOf(!proxySettings.enabled || !isProxySupported) }
   var serialNumbers by remember { mutableStateOf(NumberListManager.loadNumbers(context)) }
   var automationMode by remember { mutableStateOf(NumberListManager.loadAutomationMode(context)) }
+  var automationDelaySeconds by remember {
+    mutableStateOf(NumberListManager.loadAutomationDelaySeconds(context))
+  }
+  var activeWindowCount by remember {
+    mutableStateOf(NumberListManager.loadActiveWindowCount(context))
+  }
   var accountsFound by remember { mutableStateOf(NumberListManager.loadAccountsFound(context)) }
   var noAccounts by remember { mutableStateOf(NumberListManager.loadNoAccounts(context)) }
   var automationPassword by remember {
@@ -174,6 +180,7 @@ fun ControlPanelScreen(
   var showClearConfirmDialog by remember { mutableStateOf(false) }
   var expandedSlotId by remember { mutableStateOf<Int?>(null) }
   var isAutomationRunning by remember { mutableStateOf(false) }
+  val latestAutomationRunning by rememberUpdatedState(isAutomationRunning)
   var automationJob by remember { mutableStateOf<Job?>(null) }
 
   DisposableEffect(Unit) {
@@ -300,6 +307,7 @@ fun ControlPanelScreen(
         initialUrl = activeUrl,
         userAgentMode = userAgentMode,
         language = slotLanguages[slotId] ?: activeLanguage,
+        shouldAutoHandleDialogs = { latestAutomationRunning },
         onStatusChange = { status, isRunning ->
           val idx = slotId - 1
           if (idx in slots.indices) {
@@ -500,6 +508,27 @@ fun ControlPanelScreen(
           }
         }
         scope.launch { snackbarHostState.showSnackbar("Automation mode: ${mode.label}") }
+      },
+      automationDelaySeconds = automationDelaySeconds,
+      onSelectAutomationDelay = { seconds ->
+        automationDelaySeconds = seconds
+        NumberListManager.saveAutomationDelaySeconds(context, seconds)
+        scope.launch { snackbarHostState.showSnackbar("Automation speed: ${seconds}s delay") }
+      },
+      activeWindowCount = activeWindowCount,
+      onSelectActiveWindowCount = { count ->
+        activeWindowCount = count
+        NumberListManager.saveActiveWindowCount(context, count)
+        if (isAutomationRunning) {
+          for (i in slots.indices) {
+            if (i < count) {
+              slots[i] = slots[i].copy(status = "Automating...", isRunning = true)
+            } else if (slots[i].status == "Automating...") {
+              slots[i] = slots[i].copy(status = "Standby", isRunning = false)
+            }
+          }
+        }
+        scope.launch { snackbarHostState.showSnackbar("Active windows: $count slots") }
       },
       accountsFound = accountsFound,
       noAccounts = noAccounts,
@@ -817,18 +846,26 @@ fun ControlPanelScreen(
                   snackbarHostState.showSnackbar("Warning: Password is empty. Please configure password in Settings > Set Password.")
                 }
               }
+              val initialLimit = activeWindowCount.coerceIn(1, slots.size)
               for (i in slots.indices) {
-                slots[i] = slots[i].copy(status = "Automating...", isRunning = true)
+                if (i < initialLimit) {
+                  slots[i] = slots[i].copy(status = "Automating...", isRunning = true)
+                } else {
+                  slots[i] = slots[i].copy(status = "Standby", isRunning = false)
+                }
               }
               isAutomationRunning = true
               automationJob?.cancel()
               automationJob = scope.launch {
                 try {
-                  snackbarHostState.showSnackbar("Smart continuous automation started (${automationMode.label}) • Tap STOP to end")
+                  snackbarHostState.showSnackbar(
+                    "Automation started (${automationMode.label}) • $initialLimit slots • ${automationDelaySeconds}s delay"
+                  )
                   var step = 0
                   var isRotatingProxy = false
                   while (isActive && isAutomationRunning) {
-                    kotlinx.coroutines.delay(1400)
+                    val delayMs = automationDelaySeconds.coerceIn(1, 10) * 1000L
+                    kotlinx.coroutines.delay(delayMs)
                     if (!isActive || !isAutomationRunning) break
                     step++
                     if (proxySettings.autoRotate && proxySettings.hasRotateSource() && step > 1 && step % 4 == 0 && !isRotatingProxy) {
@@ -852,7 +889,8 @@ fun ControlPanelScreen(
                     val currentNumbers = serialNumbers
                     val currentMode = automationMode
                     val currentPassword = automationPassword
-                    for (i in slots.indices) {
+                    val slotLimit = activeWindowCount.coerceIn(1, slots.size)
+                    for (i in 0 until slotLimit) {
                       if (!isActive || !isAutomationRunning) break
                       val slotId = i + 1
                       webViews[slotId]?.let { webView ->
