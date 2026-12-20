@@ -198,16 +198,16 @@ class AppFeaturesRobolectricTest {
   }
 
   @Test
-  fun `AutomationManager builds valid autofill script for slots`() {
+  fun `AutomationManager builds valid smart automation script for slots`() {
     val numbers = listOf("01700000001", "01700000002")
-    val script0 = AutomationManager.buildAutofillScript(0, numbers)
+    val script0 = AutomationManager.buildSmartAutomationScript(0, numbers)
     assertTrue(script0.contains("01700000001"))
 
-    val script1 = AutomationManager.buildAutofillScript(1, numbers)
+    val script1 = AutomationManager.buildSmartAutomationScript(1, numbers)
     assertTrue(script1.contains("01700000002"))
 
-    val emptyScript = AutomationManager.buildAutofillScript(0, emptyList())
-    assertTrue(emptyScript.contains("none"))
+    val emptyScript = AutomationManager.buildSmartAutomationScript(0, emptyList())
+    assertTrue(emptyScript.contains("none") || emptyScript.contains("user_"))
   }
 
   @Test

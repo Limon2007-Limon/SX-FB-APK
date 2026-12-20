@@ -669,21 +669,33 @@ fun ControlPanelScreen(
             onClick = {
               for (i in slots.indices) {
                 val slotId = i + 1
-                slots[i] = slots[i].copy(status = "Autofilling...", isRunning = true)
-                webViews[slotId]?.let { webView ->
-                  AutomationManager.executeAutofillAndInjection(
-                    webView = webView,
-                    slotId = slotId,
-                    serialNumbers = serialNumbers
-                  )
+                slots[i] = slots[i].copy(status = "Automating...", isRunning = true)
+              }
+              scope.launch {
+                snackbarHostState.showSnackbar("Continuous smart automation started across all 10 windows!")
+                // Run continuous loop until workflow completes or stopped
+                for (step in 1..15) {
+                  kotlinx.coroutines.delay(1200)
+                  val currentNumbers = serialNumbers
+                  for (i in slots.indices) {
+                    val slotId = i + 1
+                    webViews[slotId]?.let { webView ->
+                      AutomationManager.executeContinuousAutomation(
+                        webView = webView,
+                        slotId = slotId,
+                        serialNumbers = currentNumbers,
+                        onNumberConsumed = { consumedNum ->
+                          val updatedList = serialNumbers.filterNot { it == consumedNum }
+                          if (updatedList.size != serialNumbers.size) {
+                            serialNumbers = updatedList
+                            NumberListManager.saveNumbers(context, updatedList)
+                          }
+                        }
+                      )
+                    }
+                  }
                 }
               }
-              val msg = if (serialNumbers.isNotEmpty()) {
-                "Autofill & JS injection executed across all 10 windows (${serialNumbers.size} numbers loaded)"
-              } else {
-                "Started all 10 windows (Add numbers in Settings for Autofill)"
-              }
-              scope.launch { snackbarHostState.showSnackbar(msg) }
             }
           )
 
