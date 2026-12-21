@@ -69,6 +69,7 @@ fun createInteractiveWebView(
   userAgentMode: UserAgentMode = UserAgentMode.ANDROID,
   language: AppLanguage = LanguageManager.DEFAULT_LANGUAGE,
   shouldAutoHandleDialogs: () -> Boolean = { false },
+  onUserTouch: () -> Unit = {},
   onStatusChange: (String, Boolean) -> Unit
 ): WebView {
   return WebView(context).apply {
@@ -76,10 +77,16 @@ fun createInteractiveWebView(
       ViewGroup.LayoutParams.MATCH_PARENT,
       ViewGroup.LayoutParams.MATCH_PARENT
     )
+    isEnabled = true
     isFocusable = true
     isFocusableInTouchMode = true
     isClickable = true
     isLongClickable = true
+    isVerticalScrollBarEnabled = true
+    isHorizontalScrollBarEnabled = true
+    scrollBarStyle = android.view.View.SCROLLBARS_INSIDE_OVERLAY
+    overScrollMode = android.view.View.OVER_SCROLL_IF_CONTENT_SCROLLS
+    isNestedScrollingEnabled = false
 
     settings.javaScriptEnabled = true
     settings.domStorageEnabled = true
@@ -91,6 +98,7 @@ fun createInteractiveWebView(
     settings.setSupportZoom(true)
     settings.builtInZoomControls = true
     settings.displayZoomControls = false
+    settings.textZoom = 100
     settings.cacheMode = WebSettings.LOAD_DEFAULT
     settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
     settings.userAgentString = resolveUserAgent(context, userAgentMode)
@@ -197,15 +205,31 @@ fun createInteractiveWebView(
     }
 
     setOnTouchListener { view, event ->
+      val isSynthetic = AutomationManager.isDispatchingSyntheticTouch(webViewInstance)
       when (event.actionMasked) {
         MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_MOVE -> {
-          view.parent?.requestDisallowInterceptTouchEvent(true)
-          if (event.actionMasked == MotionEvent.ACTION_DOWN && !view.hasFocus()) {
-            view.requestFocus()
+          // Walk up the parent chain so Compose verticalScroll never steals scroll/tap from WebView
+          var ancestor = view.parent
+          while (ancestor != null) {
+            ancestor.requestDisallowInterceptTouchEvent(true)
+            ancestor = ancestor.parent
+          }
+          if (!isSynthetic) {
+            onUserTouch()
+          }
+          if (event.actionMasked == MotionEvent.ACTION_DOWN && !isSynthetic && !view.hasFocus()) {
+            view.requestFocusFromTouch()
           }
         }
         MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-          view.parent?.requestDisallowInterceptTouchEvent(false)
+          if (!isSynthetic) {
+            onUserTouch()
+          }
+          var ancestor = view.parent
+          while (ancestor != null) {
+            ancestor.requestDisallowInterceptTouchEvent(false)
+            ancestor = ancestor.parent
+          }
         }
       }
       false
@@ -231,9 +255,15 @@ fun applyUserAgentMode(webView: WebView, context: Context, mode: UserAgentMode) 
     displayZoomControls = false
     textZoom = 100
   }
+  webView.isVerticalScrollBarEnabled = true
+  webView.isHorizontalScrollBarEnabled = true
+  webView.requestLayout()
 }
 
 fun detachFromParent(webView: WebView): WebView {
   (webView.parent as? ViewGroup)?.removeView(webView)
+  webView.isEnabled = true
+  webView.isVerticalScrollBarEnabled = true
+  webView.isHorizontalScrollBarEnabled = true
   return webView
 }

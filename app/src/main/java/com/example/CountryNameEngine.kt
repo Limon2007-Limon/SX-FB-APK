@@ -279,16 +279,16 @@ object CountryNameEngine {
     "Dlamini", "Nkosi", "Khumalo", "Sithole", "Mthembu", "Mokoena", "Chukwu", "Okeke", "Appiah", "Boateng"
   )
 
-  // Universal fallback pool
+  // Universal fallback pool (everyday realistic names)
   private val universalFirstNames = listOf(
-    "Alex", "Sam", "Chris", "Jordan", "Taylor", "Morgan", "Casey", "Robin", "Charlie", "Jamie",
-    "Adrian", "Logan", "Jesse", "Rowan", "Riley", "Avery", "Cameron", "Quinn", "Skyler", "Dakota",
-    "Julian", "Kai", "Rory", "Finley", "Eden", "Micah", "Emerson", "River", "Shiloh", "Phoenix"
+    "Daniel", "Michael", "David", "Robert", "Thomas", "Joseph", "Andrew", "Matthew", "Samuel", "Benjamin",
+    "Sarah", "Emily", "Hannah", "Rachel", "Rebecca", "Lauren", "Grace", "Claire", "Anna", "Julia",
+    "Nathan", "Lucas", "Owen", "Isaac", "Caleb", "Henry", "Adam", "Mark", "Paul", "Peter"
   )
   private val universalLastNames = listOf(
-    "Stone", "Rivers", "Woods", "Brooks", "Lane", "Fox", "Frost", "Reed", "Hayes", "Ford",
-    "West", "North", "Cross", "Wells", "Steele", "Hart", "Knight", "Drake", "Palmer", "Vance",
-    "Armstrong", "Barrett", "Bishop", "Carver", "Davenport", "Fletcher", "Mercer", "Sterling", "Wren", "Winter"
+    "Miller", "Anderson", "Parker", "Carter", "Bennett", "Collins", "Stewart", "Morris", "Murphy", "Rogers",
+    "Cook", "Morgan", "Bell", "Bailey", "Cooper", "Richardson", "Cox", "Howard", "Ward", "Peterson",
+    "Gray", "Watson", "Brooks", "Kelly", "Sanders", "Price", "Hughes", "Foster", "Butler", "Barnes"
   )
 
   /**

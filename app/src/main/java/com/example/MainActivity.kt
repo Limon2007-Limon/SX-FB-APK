@@ -3,6 +3,7 @@ package com.example
 import android.Manifest
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.WindowManager
 import android.webkit.WebView
 import androidx.activity.ComponentActivity
@@ -27,17 +28,21 @@ import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DesktopWindows
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -202,6 +207,18 @@ fun ControlPanelScreen(
   val latestAutomationRunning by rememberUpdatedState(isAutomationRunning)
   var automationJob by remember { mutableStateOf<Job?>(null) }
   var clearReloadJob by remember { mutableStateOf<Job?>(null) }
+  var batchClearJob by remember { mutableStateOf<Job?>(null) }
+  val findBatchCoordinator = remember { FindMyAccountBatchCoordinator() }
+  var findBatchUiState by remember { mutableStateOf(FindBatchUiState.IDLE) }
+  var findBatchStatusText by remember { mutableStateOf("") }
+  val slotUserTouchUntilMs = remember { mutableStateMapOf<Int, Long>() }
+  val pausedSlotIds = remember { mutableStateMapOf<Int, Boolean>() }
+  val slotLoadingSinceMs = remember { mutableStateMapOf<Int, Long>() }
+
+  fun syncFindBatchStatus() {
+    findBatchUiState = findBatchCoordinator.uiState
+    findBatchStatusText = findBatchCoordinator.statusMessage()
+  }
 
   DisposableEffect(Unit) {
     onDispose {
@@ -209,6 +226,9 @@ fun ControlPanelScreen(
       automationJob = null
       clearReloadJob?.cancel()
       clearReloadJob = null
+      batchClearJob?.cancel()
+      batchClearJob = null
+      findBatchCoordinator.cancelBatch()
     }
   }
 
@@ -330,7 +350,14 @@ fun ControlPanelScreen(
         initialUrl = activeUrl,
         userAgentMode = userAgentMode,
         language = slotLanguages[slotId] ?: activeLanguage,
-        shouldAutoHandleDialogs = { latestAutomationRunning },
+        shouldAutoHandleDialogs = {
+          latestAutomationRunning &&
+            pausedSlotIds[slotId] != true &&
+            SystemClock.uptimeMillis() >= (slotUserTouchUntilMs[slotId] ?: 0L)
+        },
+        onUserTouch = {
+          slotUserTouchUntilMs[slotId] = SystemClock.uptimeMillis() + 5000L
+        },
         onStatusChange = { status, isRunning ->
           val idx = slotId - 1
           if (idx in slots.indices) {
@@ -541,6 +568,12 @@ fun ControlPanelScreen(
       onSelectAutomationMode = { mode ->
         automationMode = mode
         NumberListManager.saveAutomationMode(context, mode)
+        if (mode != AutomationMode.FIND_MY_ACCOUNT) {
+          batchClearJob?.cancel()
+          batchClearJob = null
+          findBatchCoordinator.cancelBatch()
+          syncFindBatchStatus()
+        }
         scope.launch { snackbarHostState.showSnackbar("Automation mode: ${mode.label}") }
       },
       automationDelaySeconds = automationDelaySeconds,
@@ -869,7 +902,13 @@ fun ControlPanelScreen(
               if (isAutomationRunning) {
                 automationJob?.cancel()
                 automationJob = null
+                batchClearJob?.cancel()
+                batchClearJob = null
+                findBatchCoordinator.cancelBatch()
+                syncFindBatchStatus()
                 isAutomationRunning = false
+                pausedSlotIds.clear()
+                slotUserTouchUntilMs.clear()
                 for (i in slots.indices) {
                   if (slots[i].status == "Automating...") {
                     slots[i] = slots[i].copy(status = "Stopped", isRunning = false)
@@ -885,7 +924,20 @@ fun ControlPanelScreen(
                 scope.launch {
                   snackbarHostState.showSnackbar("Warning: Password is empty. Please configure password in Settings > Set Password.")
                 }
+              } else if (serialNumbers.isEmpty() && automationMode != AutomationMode.DEFAULT) {
+                scope.launch {
+                  snackbarHostState.showSnackbar("Warning: Number list is empty. Add numbers in Settings > Add Number.")
+                }
               }
+              batchClearJob?.cancel()
+              batchClearJob = null
+              if (automationMode == AutomationMode.FIND_MY_ACCOUNT && serialNumbers.isNotEmpty()) {
+                findBatchCoordinator.startBatch(automationMode, serialNumbers)
+              } else {
+                findBatchCoordinator.cancelBatch()
+              }
+              syncFindBatchStatus()
+              slotLoadingSinceMs.clear()
               val initialLimit = activeWindowCount.coerceIn(1, slots.size)
               for (i in slots.indices) {
                 if (i < initialLimit) {
@@ -903,10 +955,10 @@ fun ControlPanelScreen(
                   )
                   var step = 0
                   var isRotatingProxy = false
-                  while (isActive && isAutomationRunning) {
+                  while (isActive && isAutomationRunning && !findBatchCoordinator.isClearInProgress()) {
                     val delayMs = automationDelaySeconds.coerceIn(1, 10) * 1000L
                     kotlinx.coroutines.delay(delayMs)
-                    if (!isActive || !isAutomationRunning) break
+                    if (!isActive || !isAutomationRunning || findBatchCoordinator.isClearInProgress()) break
                     step++
                     if (proxySettings.autoRotate && proxySettings.hasRotateSource() && step > 1 && step % 4 == 0 && !isRotatingProxy) {
                       isRotatingProxy = true
@@ -929,13 +981,24 @@ fun ControlPanelScreen(
                     val currentNumbers = serialNumbers
                     val currentMode = automationMode
                     val currentPassword = automationPassword
+                    val currentIsDesktop = userAgentMode == UserAgentMode.DESKTOP
+                    val nowUptime = SystemClock.uptimeMillis()
                     val slotLimit = activeWindowCount.coerceIn(1, slots.size)
                     for (i in 0 until slotLimit) {
-                      if (!isActive || !isAutomationRunning) break
+                      if (!isActive || !isAutomationRunning || findBatchCoordinator.isClearInProgress()) break
                       val slotId = i + 1
+                      if (pausedSlotIds[slotId] == true) continue
+                      if (nowUptime < (slotUserTouchUntilMs[slotId] ?: 0L)) continue
                       webViews[slotId]?.let { webView ->
-                        // Wait until page finishes loading before running automation on this slot
-                        if (webView.progress !in 1..99) {
+                        val progress = webView.progress
+                        val isBusyLoading = if (progress in 1..99) {
+                          val startedAt = slotLoadingSinceMs.getOrPut(slotId) { nowUptime }
+                          (nowUptime - startedAt) < 12000L
+                        } else {
+                          slotLoadingSinceMs.remove(slotId)
+                          false
+                        }
+                        if (!isBusyLoading) {
                           val currentStartUrl = activeUrl
                           AutomationManager.executeContinuousAutomation(
                             webView = webView,
@@ -944,13 +1007,98 @@ fun ControlPanelScreen(
                             automationMode = currentMode,
                             configuredPassword = currentPassword,
                             startUrl = currentStartUrl,
+                            isDesktopMode = currentIsDesktop,
                             onNumberCategorized = { num, hasAccount ->
-                              if (hasAccount) {
-                                NumberListManager.addAccountFound(context, num)
-                                accountsFound = NumberListManager.loadAccountsFound(context)
-                              } else {
-                                NumberListManager.addNoAccount(context, num)
-                                noAccounts = NumberListManager.loadNoAccounts(context)
+                              val saveResult = NumberListManager.saveFindAccountResult(context, num, hasAccount)
+                              if (saveResult.isSuccess) {
+                                if (hasAccount) {
+                                  accountsFound = NumberListManager.loadAccountsFound(context)
+                                } else {
+                                  noAccounts = NumberListManager.loadNoAccounts(context)
+                                }
+                              }
+                              if (currentMode == AutomationMode.FIND_MY_ACCOUNT) {
+                                val outcome = if (hasAccount) {
+                                  FindBatchOutcome.ACCOUNT_FOUND
+                                } else {
+                                  FindBatchOutcome.NO_ACCOUNT
+                                }
+                                val batchProgress = findBatchCoordinator.recordAutomationOutcome(
+                                  mode = currentMode,
+                                  number = num,
+                                  outcome = outcome,
+                                  resultSaved = saveResult.isSuccess
+                                )
+                                syncFindBatchStatus()
+                                if (batchProgress.shouldTriggerAutoClear) {
+                                  automationJob?.cancel()
+                                  automationJob = null
+                                  isAutomationRunning = false
+                                  pausedSlotIds.clear()
+                                  slotUserTouchUntilMs.clear()
+                                  batchClearJob?.cancel()
+                                  batchClearJob = scope.launch {
+                                    try {
+                                      for (slotIdx in slots.indices) {
+                                        slots[slotIdx] = slots[slotIdx].copy(
+                                          status = "Clearing...",
+                                          isRunning = false
+                                        )
+                                      }
+                                      val targetWebViews = (1..10).mapNotNull { webViews[it] }
+                                      val targetUrl = activeUrl
+                                      val result = runFindBatchClearAndReload(
+                                        coordinator = findBatchCoordinator,
+                                        clearAction = {
+                                          clearWebsiteSessions(
+                                            webViews = targetWebViews,
+                                            clearCache = false
+                                          )
+                                        },
+                                        activeWindowCount = activeWindowCount,
+                                        reloadWindow = { reloadSlotId ->
+                                          val reloadIdx = reloadSlotId - 1
+                                          if (reloadIdx in slots.indices) {
+                                            slots[reloadIdx] = slots[reloadIdx].copy(
+                                              status = "Loading...",
+                                              isRunning = false
+                                            )
+                                          }
+                                          webViews[reloadSlotId]?.let { wv ->
+                                            loadUrlWithLanguage(
+                                              wv,
+                                              targetUrl,
+                                              slotLanguages[reloadSlotId] ?: activeLanguage
+                                            )
+                                          }
+                                        },
+                                        onStateChanged = { syncFindBatchStatus() }
+                                      )
+                                      if (!isActive) return@launch
+                                      if (result.isFailure) {
+                                        for (slotIdx in slots.indices) {
+                                          slots[slotIdx] = slots[slotIdx].copy(
+                                            status = "Stopped",
+                                            isRunning = false
+                                          )
+                                        }
+                                        snackbarHostState.showSnackbar("Session clear failed")
+                                      } else {
+                                        snackbarHostState.showSnackbar(
+                                          "All numbers checked • Website sessions cleared"
+                                        )
+                                      }
+                                    } catch (e: CancellationException) {
+                                      throw e
+                                    } catch (_: Throwable) {
+                                      findBatchCoordinator.markClearFailed()
+                                      syncFindBatchStatus()
+                                      snackbarHostState.showSnackbar("Session clear failed")
+                                    } finally {
+                                      batchClearJob = null
+                                    }
+                                  }
+                                }
                               }
                             },
                             onNumberConsumed = { consumedNum ->
@@ -995,7 +1143,13 @@ fun ControlPanelScreen(
             onClick = {
               automationJob?.cancel()
               automationJob = null
+              batchClearJob?.cancel()
+              batchClearJob = null
+              findBatchCoordinator.cancelBatch()
+              syncFindBatchStatus()
               isAutomationRunning = false
+              pausedSlotIds.clear()
+              slotUserTouchUntilMs.clear()
               clearReloadJob?.cancel()
               clearReloadJob = null
 
@@ -1033,6 +1187,55 @@ fun ControlPanelScreen(
           )
         }
 
+        if (automationMode == AutomationMode.FIND_MY_ACCOUNT && findBatchStatusText.isNotBlank()) {
+          val (statusBg, statusAccent, statusIcon) = when (findBatchUiState) {
+            FindBatchUiState.CLEAR_FAILED -> Triple(
+              Color(0xFF7F1D1D).copy(alpha = 0.88f),
+              Color(0xFFFCA5A5),
+              Icons.Default.ErrorOutline
+            )
+            FindBatchUiState.CLEARED -> Triple(
+              Color(0xFF064E3B).copy(alpha = 0.88f),
+              Color(0xFF6EE7B7),
+              Icons.Default.CheckCircle
+            )
+            else -> Triple(
+              Color(0xFF1E293B).copy(alpha = 0.92f),
+              Color(0xFF93C5FD),
+              Icons.Default.Sync
+            )
+          }
+          Surface(
+            color = statusBg,
+            shape = RoundedCornerShape(8.dp),
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(bottom = 8.dp)
+              .testTag("find_batch_status_bar")
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+              Icon(
+                imageVector = statusIcon,
+                contentDescription = "Find My Account batch status",
+                tint = statusAccent,
+                modifier = Modifier.size(16.dp)
+              )
+              Text(
+                text = findBatchStatusText,
+                color = Color.White,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+              )
+            }
+          }
+        }
+
         // 2-column Grid of 10 live WebView slots (kept alive together so all 10 load simultaneously)
         Column(
           modifier = Modifier
@@ -1067,7 +1270,15 @@ fun ControlPanelScreen(
                       if (idx in slots.indices) {
                         val current = slots[idx]
                         val newRunning = !current.isRunning
-                        val newStatus = if (newRunning) "Running" else "Idle"
+                        if (isAutomationRunning) {
+                          pausedSlotIds[slot.id] = !newRunning
+                        }
+                        val newStatus = when {
+                          isAutomationRunning && !newRunning -> "Paused"
+                          isAutomationRunning && newRunning -> "Automating..."
+                          newRunning -> "Running"
+                          else -> "Idle"
+                        }
                         slots[idx] = current.copy(status = newStatus, isRunning = newRunning)
                         scope.launch { snackbarHostState.showSnackbar("Slot #${slot.id} $newStatus") }
                       }
@@ -1095,9 +1306,23 @@ fun ControlPanelScreen(
         val activeSlot = slots.firstOrNull { it.id == activeExpandedId }
         val activeWebView = webViews[activeExpandedId]
         if (activeSlot != null && activeWebView != null) {
+          val isSlotPaused = pausedSlotIds[activeSlot.id] == true
           ExpandedSlotOverlay(
             slot = activeSlot,
             webView = activeWebView,
+            isAutomationRunning = isAutomationRunning,
+            isSlotPaused = isSlotPaused,
+            onToggleSlotPause = {
+              val nextPaused = !isSlotPaused
+              pausedSlotIds[activeSlot.id] = nextPaused
+              val idx = activeSlot.id - 1
+              if (idx in slots.indices && isAutomationRunning) {
+                slots[idx] = slots[idx].copy(
+                  status = if (nextPaused) "Manual" else "Automating...",
+                  isRunning = !nextPaused
+                )
+              }
+            },
             onBack = {
               if (activeWebView.canGoBack()) {
                 activeWebView.goBack()
@@ -1563,6 +1788,11 @@ fun SlotCard(
                 .testTag("slot_${slot.id}_webview"),
               factory = {
                 detachFromParent(provideWebView())
+              },
+              update = { view ->
+                view.isEnabled = true
+                view.isVerticalScrollBarEnabled = true
+                view.isHorizontalScrollBarEnabled = true
               }
             )
           }
@@ -1576,6 +1806,9 @@ fun SlotCard(
 fun ExpandedSlotOverlay(
   slot: SlotState,
   webView: WebView,
+  isAutomationRunning: Boolean = false,
+  isSlotPaused: Boolean = false,
+  onToggleSlotPause: () -> Unit = {},
   onBack: () -> Unit,
   onRefresh: () -> Unit,
   onClose: () -> Unit
@@ -1586,6 +1819,7 @@ fun ExpandedSlotOverlay(
     modifier = Modifier
       .fillMaxSize()
       .background(Color(0xFF0B1220))
+      .imePadding()
       .testTag("expanded_slot_overlay")
   ) {
     Row(
@@ -1615,7 +1849,7 @@ fun ExpandedSlotOverlay(
           modifier = Modifier
             .size(10.dp)
             .clip(CircleShape)
-            .background(if (slot.isRunning) Color(0xFF22C55E) else Color(0xFF94A3B8))
+            .background(if (isSlotPaused) Color(0xFFFACC15) else if (slot.isRunning) Color(0xFF22C55E) else Color(0xFF94A3B8))
         )
         Text(
           text = "#${slot.id} ${slot.status}",
@@ -1628,6 +1862,18 @@ fun ExpandedSlotOverlay(
       }
 
       Row(verticalAlignment = Alignment.CenterVertically) {
+        if (isAutomationRunning) {
+          IconButton(
+            onClick = onToggleSlotPause,
+            modifier = Modifier.testTag("expanded_pause_auto_button")
+          ) {
+            Icon(
+              imageVector = if (isSlotPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+              contentDescription = if (isSlotPaused) "Resume Automation" else "Pause for Manual Control",
+              tint = if (isSlotPaused) Color(0xFF22C55E) else Color(0xFFFACC15)
+            )
+          }
+        }
         IconButton(
           onClick = onRefresh,
           modifier = Modifier.testTag("expanded_refresh_button")
@@ -1660,6 +1906,11 @@ fun ExpandedSlotOverlay(
           .testTag("expanded_slot_webview"),
         factory = {
           detachFromParent(webView)
+        },
+        update = { view ->
+          view.isEnabled = true
+          view.isVerticalScrollBarEnabled = true
+          view.isHorizontalScrollBarEnabled = true
         }
       )
     }

@@ -1000,5 +1000,430 @@ class AppFeaturesRobolectricTest {
     composeTestRule.waitForIdle()
     assertEquals(URL_LTD to UserAgentMode.DESKTOP, applied.last())
   }
+
+  @Test
+  fun `AutomationFlowSpec and AutomationManager cover Desktop and Mobile flows`() {
+    assertTrue(AutomationFlowSpec.MOBILE_CREATE_ACCOUNT.targetUrls.contains(URL_FB))
+    assertTrue(AutomationFlowSpec.MOBILE_CREATE_ACCOUNT.targetUrls.contains(URL_LTD))
+    assertTrue(AutomationFlowSpec.DESKTOP_CREATE_ACCOUNT.targetUrls.contains(URL_DESKTOP_FB))
+    assertEquals(UserAgentMode.DESKTOP, AutomationFlowSpec.DESKTOP_CREATE_ACCOUNT.userAgentMode)
+    assertTrue(AutomationFlowSpec.FIND_MY_ACCOUNT_FLOW.steps.size >= 2)
+    assertTrue(AutomationFlowSpec.INVARIANTS.isNotEmpty())
+
+    val findScript = AutomationManager.buildSmartAutomationScript(
+      slotIndex = 0,
+      serialNumbers = listOf("01712345678"),
+      automationMode = AutomationMode.FIND_MY_ACCOUNT,
+      startUrl = "https://www.facebook.com/login/identify/",
+      isDesktopMode = true
+    )
+    assertTrue(findScript.contains("reset your password"))
+    assertTrue(findScript.contains("did not return any results"))
+    assertTrue(findScript.contains("find my account"))
+    assertTrue(findScript.contains("const isDesktopMode = true;"))
+  }
+
+  @Test
+  fun `ExpandedSlotOverlay all toolbar buttons trigger expected actions`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    var backClicks = 0
+    var pauseToggles = 0
+    var refreshClicks = 0
+    var closeClicks = 0
+
+    composeTestRule.setContent {
+      MyApplicationTheme(darkTheme = true) {
+        ExpandedSlotOverlay(
+          slot = SlotState(id = 3, status = "Automating...", isRunning = true),
+          webView = android.webkit.WebView(context),
+          isAutomationRunning = true,
+          isSlotPaused = false,
+          onToggleSlotPause = { pauseToggles++ },
+          onBack = { backClicks++ },
+          onRefresh = { refreshClicks++ },
+          onClose = { closeClicks++ }
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("expanded_slot_overlay").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("expanded_back_button").performClick()
+    composeTestRule.onNodeWithTag("expanded_pause_auto_button").performClick()
+    composeTestRule.onNodeWithTag("expanded_refresh_button").performClick()
+    composeTestRule.onNodeWithTag("expanded_close_button").performClick()
+    composeTestRule.waitForIdle()
+
+    assertEquals(1, backClicks)
+    assertEquals(1, pauseToggles)
+    assertEquals(1, refreshClicks)
+    assertEquals(1, closeClicks)
+  }
+
+  @Test
+  fun `WebsiteUrlDialog Mobile FB Cancel and invalid URL buttons work properly`() {
+    val applied = mutableListOf<Pair<String, UserAgentMode>>()
+    var dismissedCount = 0
+
+    composeTestRule.setContent {
+      MyApplicationTheme(darkTheme = true) {
+        WebsiteUrlDialog(
+          currentUrl = URL_DESKTOP_FB,
+          resolvedFbUrl = URL_FB,
+          resolvedLtdUrl = URL_LTD,
+          userAgentMode = UserAgentMode.DESKTOP,
+          onApplyUrl = { url, ua -> applied.add(url to ua) },
+          onDismiss = { dismissedCount++ }
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    // Invalid URL blocks apply and shows validation error
+    composeTestRule.onNodeWithTag("site_dialog_url_input").performTextClearance()
+    composeTestRule.onNodeWithTag("site_dialog_url_input").performTextInput("not a valid url")
+    composeTestRule.onNodeWithTag("site_dialog_apply_button").performClick()
+    composeTestRule.waitForIdle()
+    assertTrue(applied.isEmpty())
+
+    // Switch to Mobile then click FB preset
+    composeTestRule.onNodeWithTag("site_dialog_mobile_button").performClick()
+    composeTestRule.onNodeWithTag("site_preset_fb_button").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(URL_FB to UserAgentMode.ANDROID, applied.last())
+
+    // Cancel button dismisses dialog
+    composeTestRule.onNodeWithTag("site_dialog_cancel_button").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(1, dismissedCount)
+  }
+
+  @Test
+  fun `SettingsDialog Set Password and Proxy Apply Disable buttons work properly`() {
+    var savedPassword: String? = null
+    var appliedProxy: ProxySettings? = null
+    var disabledProxy = false
+
+    composeTestRule.setContent {
+      MyApplicationTheme(darkTheme = true) {
+        SettingsDialog(
+          userAgentMode = UserAgentMode.ANDROID,
+          currentUrl = URL_FB,
+          proxySettings = ProxySettings(enabled = false, protocol = ProxyProtocol.HTTP, host = "10.0.0.1", port = 8080),
+          isProxySupported = true,
+          serialNumbers = emptyList(),
+          onSelectUserAgent = {},
+          onLoadCustomUrl = {},
+          onApplyProxy = { settings, onDone ->
+            appliedProxy = settings
+            onDone(null)
+          },
+          onDisableProxy = { disabledProxy = true },
+          onSaveNumbers = {},
+          onClearNumbers = {},
+          onSaveAutomationPassword = { savedPassword = it },
+          onSetPasswordOverride = { Result.success("OK") },
+          onDismiss = {}
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    // Set Password flow
+    composeTestRule.onNodeWithTag("set_password_settings_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("new_password_input").performScrollTo().performTextInput("Secret99!")
+    composeTestRule.onNodeWithTag("confirm_password_input").performScrollTo().performTextInput("Secret99!")
+    composeTestRule.onNodeWithTag("save_password_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    assertEquals("Secret99!", savedPassword)
+
+    // Proxy protocol + Apply + Disable buttons
+    composeTestRule.onNodeWithTag("proxy_settings_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("proxy_protocol_socks5").performScrollTo().performClick()
+    composeTestRule.onNodeWithTag("proxy_apply_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(ProxyProtocol.SOCKS5, appliedProxy?.protocol)
+    assertEquals("10.0.0.1", appliedProxy?.host)
+    assertEquals(8080, appliedProxy?.port)
+
+    composeTestRule.onNodeWithTag("proxy_disable_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    assertTrue(disabledProxy)
+  }
+
+  @Test
+  fun `FindMyAccountBatchCoordinator tracks 5 numbers across mixed outcomes without early or duplicate clear`() {
+    val coordinator = FindMyAccountBatchCoordinator()
+    val batchNumbers = listOf(
+      "01700000001",
+      "01700000002",
+      "01700000003",
+      "01700000004",
+      "01700000005"
+    )
+    assertEquals(
+      FindBatchUiState.CHECKING,
+      coordinator.startBatch(AutomationMode.FIND_MY_ACCOUNT, batchNumbers)
+    )
+    assertEquals(5, coordinator.totalCount())
+
+    // Action executed / OTHER must never count or trigger clear
+    val actionProgress = coordinator.recordAutomationOutcome(
+      AutomationMode.FIND_MY_ACCOUNT,
+      "01700000001",
+      FindBatchOutcome.ACTION_EXECUTED,
+      resultSaved = true
+    )
+    assertFalse(actionProgress.shouldTriggerAutoClear)
+    assertEquals(0, actionProgress.completedCount)
+
+    // Save failure must block counting and clear
+    val failedSaveProgress = coordinator.recordAutomationOutcome(
+      AutomationMode.FIND_MY_ACCOUNT,
+      "01700000001",
+      FindBatchOutcome.ACCOUNT_FOUND,
+      resultSaved = false
+    )
+    assertFalse(failedSaveProgress.shouldTriggerAutoClear)
+    assertEquals(0, failedSaveProgress.completedCount)
+
+    // 1..4 numbers complete (mix of Account found & No account) -> still no clear
+    assertFalse(
+      coordinator.recordAutomationOutcome(
+        AutomationMode.FIND_MY_ACCOUNT,
+        "01700000001",
+        FindBatchOutcome.ACCOUNT_FOUND,
+        resultSaved = true
+      ).shouldTriggerAutoClear
+    )
+    // Duplicate callback for 01700000001 from another active slot -> must not double count
+    val dupProgress = coordinator.recordAutomationOutcome(
+      AutomationMode.FIND_MY_ACCOUNT,
+      "01700000001",
+      FindBatchOutcome.ACCOUNT_FOUND,
+      resultSaved = true
+    )
+    assertFalse(dupProgress.shouldTriggerAutoClear)
+    assertEquals(1, dupProgress.completedCount)
+
+    assertFalse(
+      coordinator.recordAutomationOutcome(
+        AutomationMode.FIND_MY_ACCOUNT,
+        "01700000002",
+        FindBatchOutcome.NO_ACCOUNT,
+        resultSaved = true
+      ).shouldTriggerAutoClear
+    )
+    assertFalse(
+      coordinator.recordAutomationOutcome(
+        AutomationMode.FIND_MY_ACCOUNT,
+        "01700000003",
+        FindBatchOutcome.ACCOUNT_FOUND,
+        resultSaved = true
+      ).shouldTriggerAutoClear
+    )
+    val fourth = coordinator.recordAutomationOutcome(
+      AutomationMode.FIND_MY_ACCOUNT,
+      "01700000004",
+      FindBatchOutcome.NO_ACCOUNT,
+      resultSaved = true
+    )
+    assertFalse(fourth.shouldTriggerAutoClear)
+    assertEquals(4, fourth.completedCount)
+
+    // 5th and final number finishes -> triggers auto-clear strictly once
+    val fifth = coordinator.recordAutomationOutcome(
+      AutomationMode.FIND_MY_ACCOUNT,
+      "01700000005",
+      FindBatchOutcome.NO_ACCOUNT,
+      resultSaved = true
+    )
+    assertTrue(fifth.shouldTriggerAutoClear)
+    assertEquals(5, fifth.completedCount)
+    assertEquals(FindBatchUiState.ALL_CHECKED, fifth.uiState)
+
+    // Subsequent duplicate callback for 5th number must NOT re-trigger
+    val lateCallback = coordinator.recordAutomationOutcome(
+      AutomationMode.FIND_MY_ACCOUNT,
+      "01700000005",
+      FindBatchOutcome.NO_ACCOUNT,
+      resultSaved = true
+    )
+    assertFalse(lateCallback.shouldTriggerAutoClear)
+  }
+
+  @Test
+  fun `FindMyAccountBatchCoordinator stays inactive in Create Account Default and empty list`() {
+    val coordinator = FindMyAccountBatchCoordinator()
+
+    // CREATE_ACCOUNT mode
+    assertEquals(
+      FindBatchUiState.IDLE,
+      coordinator.startBatch(AutomationMode.CREATE_ACCOUNT, listOf("01700000001"))
+    )
+    assertFalse(
+      coordinator.recordAutomationOutcome(
+        AutomationMode.CREATE_ACCOUNT,
+        "01700000001",
+        FindBatchOutcome.ACCOUNT_FOUND,
+        resultSaved = true
+      ).shouldTriggerAutoClear
+    )
+
+    // DEFAULT mode
+    assertEquals(
+      FindBatchUiState.IDLE,
+      coordinator.startBatch(AutomationMode.DEFAULT, listOf("01700000001"))
+    )
+    assertFalse(
+      coordinator.recordAutomationOutcome(
+        AutomationMode.DEFAULT,
+        "01700000001",
+        FindBatchOutcome.NO_ACCOUNT,
+        resultSaved = true
+      ).shouldTriggerAutoClear
+    )
+
+    // Empty number list in FIND_MY_ACCOUNT
+    assertEquals(
+      FindBatchUiState.IDLE,
+      coordinator.startBatch(AutomationMode.FIND_MY_ACCOUNT, emptyList())
+    )
+    assertFalse(
+      coordinator.recordAutomationOutcome(
+        AutomationMode.FIND_MY_ACCOUNT,
+        "01700000001",
+        FindBatchOutcome.ACCOUNT_FOUND,
+        resultSaved = true
+      ).shouldTriggerAutoClear
+    )
+  }
+
+  @Test
+  fun `runFindBatchClearAndReload waits for cookie callback reloads all 10 windows and handles failures`() {
+    kotlinx.coroutines.runBlocking {
+      val coordinator = FindMyAccountBatchCoordinator()
+      coordinator.startBatch(AutomationMode.FIND_MY_ACCOUNT, listOf("01700000001"))
+      val trigger = coordinator.recordAutomationOutcome(
+        AutomationMode.FIND_MY_ACCOUNT,
+        "01700000001",
+        FindBatchOutcome.ACCOUNT_FOUND,
+        resultSaved = true
+      )
+      assertTrue(trigger.shouldTriggerAutoClear)
+
+      val events = mutableListOf<String>()
+      val reloadedSlots = mutableListOf<Int>()
+      val states = mutableListOf<FindBatchUiState>()
+
+      val okResult = runFindBatchClearAndReload(
+        coordinator = coordinator,
+        clearAction = {
+          clearWebsiteSessionsInternal(
+            webViews = emptyList(),
+            clearCache = false,
+            clearWebStorage = { events.add("webstorage_cleared") },
+            clearCookiesAsync = { onDone ->
+              events.add("cookies_cleared_and_flushed")
+              onDone()
+            }
+          )
+        },
+        activeWindowCount = 4,
+        reloadWindow = { slotId ->
+          reloadedSlots.add(slotId)
+          events.add("reload_$slotId")
+        },
+        delayFn = {},
+        onStateChanged = { states.add(coordinator.uiState) }
+      )
+
+      assertTrue(okResult.isSuccess)
+      assertEquals((1..10).toList(), reloadedSlots)
+      val cookieIdx = events.indexOf("cookies_cleared_and_flushed")
+      val firstReloadIdx = events.indexOf("reload_1")
+      assertTrue("Cookie clear & flush must finish before first reload", cookieIdx in 0 until firstReloadIdx)
+      assertEquals(
+        listOf(FindBatchUiState.CLEARING, FindBatchUiState.RELOADING, FindBatchUiState.CLEARED),
+        states
+      )
+      assertEquals("Website sessions cleared", coordinator.statusMessage())
+
+      // Failure scenario: must NOT reload any windows and must report CLEAR_FAILED
+      val failedCoordinator = FindMyAccountBatchCoordinator()
+      failedCoordinator.startBatch(AutomationMode.FIND_MY_ACCOUNT, listOf("01700000009"))
+      failedCoordinator.recordAutomationOutcome(
+        AutomationMode.FIND_MY_ACCOUNT,
+        "01700000009",
+        FindBatchOutcome.NO_ACCOUNT,
+        resultSaved = true
+      )
+      val failedReloads = mutableListOf<Int>()
+      val failResult = runFindBatchClearAndReload(
+        coordinator = failedCoordinator,
+        clearAction = { Result.failure(IllegalStateException("Cookie error")) },
+        activeWindowCount = 10,
+        reloadWindow = { failedReloads.add(it) },
+        delayFn = {}
+      )
+      assertTrue(failResult.isFailure)
+      assertTrue("Failed clear must not reload windows", failedReloads.isEmpty())
+      assertEquals(FindBatchUiState.CLEAR_FAILED, failedCoordinator.uiState)
+      assertEquals("Session clear failed", failedCoordinator.statusMessage())
+    }
+  }
+
+  @Test
+  fun `clearWebsiteSessions preserves Firebase files results numbers proxy UA and language configs`() {
+    kotlinx.coroutines.runBlocking {
+      val context = ApplicationProvider.getApplicationContext<Context>()
+      NumberListManager.clearResults(context)
+      NumberListManager.saveNumbers(context, listOf("01711111111", "01722222222"))
+      NumberListManager.saveAutomationMode(context, AutomationMode.FIND_MY_ACCOUNT)
+      NumberListManager.saveAutomationPassword(context, "KeepPass123")
+      NumberListManager.saveAutomationDelaySeconds(context, 3)
+      NumberListManager.saveActiveWindowCount(context, 6)
+
+      val foundSave = NumberListManager.saveFindAccountResult(context, "01711111111", hasAccount = true)
+      val dupFoundSave = NumberListManager.saveFindAccountResult(context, "01711111111", hasAccount = true)
+      val noAccountSave = NumberListManager.saveFindAccountResult(context, "01722222222", hasAccount = false)
+      val invalidSave = NumberListManager.saveFindAccountResult(context, "12", hasAccount = true)
+
+      assertEquals(Result.success(true), foundSave)
+      assertEquals(Result.success(false), dupFoundSave)
+      assertEquals(Result.success(true), noAccountSave)
+      assertTrue(invalidSave.isFailure)
+
+      val proxy = ProxySettings(enabled = true, protocol = ProxyProtocol.HTTP, host = "9.8.7.6", port = 3128, username = "u", password = "p")
+      ProxyManager.saveSettings(context, proxy)
+      val lang = LanguageManager.findByCode("BN")
+      LanguageManager.saveLanguage(context, lang)
+      val firebaseFile = File(context.filesDir, "com.google.firebase.auth.keep.dat").apply { writeText("keep_auth") }
+
+      val sessionClearResult = clearWebsiteSessionsInternal(
+        webViews = emptyList(),
+        clearCache = false,
+        clearWebStorage = {},
+        clearCookiesAsync = { onDone -> onDone() }
+      )
+      assertTrue(sessionClearResult.isSuccess)
+
+      assertTrue("Firebase auth/app file must stay intact", firebaseFile.exists())
+      assertEquals(listOf("01711111111", "01722222222"), NumberListManager.loadNumbers(context))
+      assertEquals(listOf("01711111111"), NumberListManager.loadAccountsFound(context))
+      assertEquals(listOf("01722222222"), NumberListManager.loadNoAccounts(context))
+      assertEquals(AutomationMode.FIND_MY_ACCOUNT, NumberListManager.loadAutomationMode(context))
+      assertEquals("KeepPass123", NumberListManager.loadAutomationPassword(context))
+      assertEquals(3, NumberListManager.loadAutomationDelaySeconds(context))
+      assertEquals(6, NumberListManager.loadActiveWindowCount(context))
+      assertEquals(proxy, ProxyManager.loadSavedSettings(context))
+      assertEquals("BN", LanguageManager.loadSavedLanguage(context).shortCode)
+      firebaseFile.delete()
+    }
+  }
 }
+
+
 

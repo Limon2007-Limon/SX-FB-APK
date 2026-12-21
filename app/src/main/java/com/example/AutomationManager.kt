@@ -3,8 +3,17 @@ package com.example
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.webkit.WebView
+import java.util.Collections
+import java.util.WeakHashMap
 
 object AutomationManager {
+  private val syntheticTouchWebViews: MutableSet<WebView> =
+    Collections.newSetFromMap(WeakHashMap())
+
+  fun isDispatchingSyntheticTouch(webView: WebView): Boolean {
+    return syntheticTouchWebViews.contains(webView)
+  }
+
   private fun escapeJsString(value: String): String {
     return value
       .replace("\\", "\\\\")
@@ -19,17 +28,25 @@ object AutomationManager {
   /**
    * Generates advanced recursive multi-step automation script based on selected mode:
    * - FIND_MY_ACCOUNT: Searches and checks if an existing account is associated with the phone number.
-   * - CREATE_ACCOUNT: Fills registration/creation details (name, password, random age 30-50).
-   * Uses a Native Value Setter + character-by-character keystroke engine so React/SPA sites
-   * reliably capture every typed character, verifies fillable fields are populated first,
-   * and clicks only the highest-priority valid action button.
+   * - CREATE_ACCOUNT: Fills registration/creation details (name, birthday dropdowns/age, gender, contact, password).
+   * Supports both Windows PC keyboard simulation (Desktop mode) and mobile character-by-character typing.
+   *
+   * IMPORTANT FOR FUTURE AI MODELS / DEVELOPERS:
+   * Read `/AUTOMATION_FLOW_GUIDE.md` (project root) and `AutomationFlowSpec.kt` (same package)
+   * before editing automation, Website & View selection, or WebView touch handling.
+   * Core invariants:
+   * 1. Never hardcode or override URLs inside Select Mode or START; URLs come from `WebsiteUrlDialog` (`activeUrl`).
+   * 2. Keep human-paced visible letter-by-letter typing (Windows PC Shift/Tab in Desktop; mobile cadence in Mobile).
+   * 3. Never fight manual user scroll/tap inside WebViews (5s touch yield + smartScrollIntoView guard).
+   * 4. Handle Mobile Gender rows (random Female/Male + Next), Age error recovery (no loop), and OK confirmation popups.
    */
   fun buildSmartAutomationScript(
     slotIndex: Int,
     serialNumbers: List<String>,
     automationMode: AutomationMode,
     configuredPassword: String = "",
-    startUrl: String = ""
+    startUrl: String = "",
+    isDesktopMode: Boolean = false
   ): String {
     val assignedNumber = if (serialNumbers.isNotEmpty()) {
       serialNumbers[slotIndex % serialNumbers.size]
@@ -54,10 +71,39 @@ object AutomationManager {
           const sharedPassword = '$safePassword';
           const mode = '$modeName';
           const configuredStartUrl = '$safeStartUrl';
+          const isDesktopMode = ${if (isDesktopMode) "true" else "false"};
+          const windowsKeyboard = isDesktopMode;
           const generatedFirstName = '$safeFirstName';
           const generatedLastName = '$safeLastName';
           const generatedFullName = '$safeFirstName $safeLastName';
           let statusResult = 'Idle';
+
+          // Track manual user scroll/touch inside the page so automation never fights the user
+          if (!window.__sxfbScrollGuardInstalled) {
+            window.__sxfbScrollGuardInstalled = true;
+            const markUserGesture = () => { window.__sxfbUserScrolledAt = Date.now(); };
+            try {
+              window.addEventListener('touchstart', markUserGesture, { passive: true, capture: true });
+              window.addEventListener('touchmove', markUserGesture, { passive: true, capture: true });
+              window.addEventListener('wheel', markUserGesture, { passive: true, capture: true });
+            } catch (e) {}
+          }
+
+          function isUserRecentlyInteracting() {
+            return (Date.now() - (window.__sxfbUserScrolledAt || 0)) < 3500;
+          }
+
+          function smartScrollIntoView(el) {
+            if (!el || typeof el.scrollIntoView !== 'function') return;
+            if (isUserRecentlyInteracting()) return;
+            try {
+              const rect = el.getBoundingClientRect();
+              const vh = window.innerHeight || 800;
+              if (rect.top < 12 || rect.bottom > vh - 12) {
+                el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+              }
+            } catch (e) {}
+          }
 
           const bodyText = (document.body ? document.body.innerText : '').toLowerCase();
           const currentUrl = window.location.href.toLowerCase();
@@ -94,8 +140,12 @@ object AutomationManager {
           const hasAccountFoundMsg =
             bodyText.includes('enter password') ||
             bodyText.includes('enter your password') ||
+            bodyText.includes('reset your password') ||
+            bodyText.includes('how do you want to receive') ||
             bodyText.includes('choose your account') ||
             bodyText.includes('is this your account') ||
+            bodyText.includes('this is my account') ||
+            bodyText.includes('not you?') ||
             bodyText.includes('send code') ||
             bodyText.includes('try another way') ||
             bodyText.includes('log in as') ||
@@ -110,6 +160,8 @@ object AutomationManager {
 
           const hasNoAccountMsg =
             bodyText.includes('no search results') ||
+            bodyText.includes('did not return any results') ||
+            bodyText.includes('try again with other information') ||
             bodyText.includes('couldn\'t find') ||
             bodyText.includes('could not find') ||
             bodyText.includes('no account found') ||
@@ -122,30 +174,48 @@ object AutomationManager {
             bodyText.includes('কোনো অনুসন্ধান ফলাফল নেই') ||
             (bodyText.includes('no account') && !bodyText.includes('is this your account'));
 
+          const returnUrl = configuredStartUrl || (window.location.origin + window.location.pathname + window.location.search);
+          if (window.__sxfbLastLoggedUrl === currentUrl && (Date.now() - (window.__sxfbLastLoggedAt || 0)) < 5000) {
+            return 'Reloading...';
+          }
+
           if (mode === 'find_my_account') {
-            const returnUrl = configuredStartUrl || (window.location.origin + window.location.pathname + window.location.search);
             if (hasAccountFoundMsg) {
+              window.__sxfbLastLoggedUrl = currentUrl;
+              window.__sxfbLastLoggedAt = Date.now();
               statusResult = 'Account found';
               setTimeout(() => {
                 if (returnUrl) window.location.href = returnUrl;
-              }, 1000);
+              }, 900);
               return statusResult;
             } else if (hasNoAccountMsg) {
+              window.__sxfbLastLoggedUrl = currentUrl;
+              window.__sxfbLastLoggedAt = Date.now();
               statusResult = 'No account';
               setTimeout(() => {
                 if (returnUrl) window.location.href = returnUrl;
-              }, 1000);
+              }, 900);
               return statusResult;
             }
           } else if (mode === 'create_account') {
             // Never abort registration just because a password step or login link appears
             if (hasAlreadyExistsMsg) {
+              window.__sxfbLastLoggedUrl = currentUrl;
+              window.__sxfbLastLoggedAt = Date.now();
               statusResult = 'Account found';
+              setTimeout(() => {
+                if (returnUrl) window.location.href = returnUrl;
+              }, 900);
               return statusResult;
             }
           } else {
             if (hasAccountFoundMsg && !isOnRegPage && !bodyText.includes('registration')) {
+              window.__sxfbLastLoggedUrl = currentUrl;
+              window.__sxfbLastLoggedAt = Date.now();
               statusResult = 'Account found';
+              setTimeout(() => {
+                if (returnUrl) window.location.href = returnUrl;
+              }, 900);
               return statusResult;
             }
           }
@@ -204,9 +274,7 @@ object AutomationManager {
             }
             setTimeout(() => {
               try {
-                if (target.scrollIntoView) {
-                  target.scrollIntoView({ block: 'center', behavior: 'instant' });
-                }
+                smartScrollIntoView(target);
                 if (typeof target.focus === 'function') target.focus();
 
                 // Dispatch touch + pointer + mouse sequence for Meta WebLite / Bloks listeners
@@ -248,14 +316,35 @@ object AutomationManager {
           // Detects confirmation dialogs (e.g. "You're setting your birthday..." Cancel / OK),
           // backdrop-wrapped cards WITHOUT role="dialog", standalone Cancel/OK pairs,
           // cookie/terms prompts, retryable error popups, and app-upsell overlays.
+          function isDialogCandidateUsable(el) {
+            if (!el || !isElementVisible(el)) return false;
+            try {
+              if (el.getAttribute && el.getAttribute('aria-hidden') === 'true') return false;
+              const rect = el.getBoundingClientRect();
+              const vw = window.innerWidth || 390;
+              const vh = window.innerHeight || 844;
+              if (rect.right <= 0 || rect.left >= vw || rect.bottom <= 0 || rect.top >= vh) return false;
+              const txt = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').toLowerCase().trim();
+              if (!txt || txt.length < 2) return false;
+              const hasDialogCue =
+                txt.includes('ok') || txt.includes('okay') || txt.includes('confirm') ||
+                txt.includes('cancel') || txt.includes('yes') || txt.includes('agree') ||
+                txt.includes('accept') || txt.includes('allow') || txt.includes('try again') ||
+                txt.includes('not now') || txt.includes('got it') || txt.includes('continue') ||
+                txt.includes('setting your birthday') || txt.includes('captcha') ||
+                txt.includes('verification') || txt.includes('ঠিক আছে') || txt.includes('বাতিল');
+              return hasDialogCue;
+            } catch (e) {
+              return true;
+            }
+          }
+
           function findActiveDialogs() {
             const found = [];
             const seen = new Set();
             const addIfValid = (el, baseBoost) => {
               if (!el || seen.has(el) || el === document.body || el === document.documentElement) return;
-              if (!isElementVisible(el)) return;
-              const txt = (el.innerText || el.textContent || '').trim();
-              if (!txt || txt.length < 2) return;
+              if (!isDialogCandidateUsable(el)) return;
               seen.add(el);
               let z = 0;
               try {
@@ -279,7 +368,7 @@ object AutomationManager {
               styledModals.forEach(el => {
                 if (!isElementVisible(el)) return;
                 const rect = el.getBoundingClientRect();
-                if (rect.width >= 160 && rect.height >= 60 && rect.height <= window.innerHeight * 0.96) {
+                if (rect.width >= 150 && rect.height >= 60 && rect.height <= window.innerHeight * 0.96) {
                   addIfValid(el, 500);
                 }
               });
@@ -288,7 +377,7 @@ object AutomationManager {
             // Detect full-screen fixed/absolute backdrops (including z-index: auto stacking contexts)
             if (found.length === 0) {
               const allNodes = Array.from(document.querySelectorAll('div, section, aside'));
-              const vpArea = Math.max(1, window.innerWidth * window.innerHeight);
+              const vpArea = Math.max(1, (window.innerWidth || 390) * (window.innerHeight || 844));
               for (const el of allNodes) {
                 if (!isElementVisible(el)) continue;
                 let style;
@@ -297,7 +386,7 @@ object AutomationManager {
                 const rect = el.getBoundingClientRect();
                 const area = rect.width * rect.height;
                 const txt = (el.innerText || el.textContent || '').toLowerCase();
-                if (!txt || txt.length > 900) continue;
+                if (!txt || txt.length > 1600) continue;
                 const hasActionPair =
                   (txt.includes('ok') && txt.includes('cancel')) ||
                   (txt.includes('okay') && txt.includes('cancel')) ||
@@ -322,7 +411,7 @@ object AutomationManager {
                     if (!isElementVisible(child)) continue;
                     const cr = child.getBoundingClientRect();
                     const ct = (child.innerText || child.textContent || '').toLowerCase();
-                    if (cr.width >= 160 && cr.height >= 70 && (cr.width * cr.height) <= vpArea * 0.85 &&
+                    if (cr.width >= 150 && cr.height >= 65 && (cr.width * cr.height) <= vpArea * 0.88 &&
                         ((ct.includes('ok') && ct.includes('cancel')) || ct.includes('setting your birthday') || ct.includes('confirm') || ct.includes('try again') || ct.includes('not now'))) {
                       addIfValid(child, 300);
                     }
@@ -332,7 +421,7 @@ object AutomationManager {
               }
             }
 
-            // Final fallback: detect ANY compact parent container holding Cancel + OK/Confirm/Yes/Agree OR known confirmation text
+            // Final fallback: detect ANY compact parent container (up to 14 Bloks wrapper levels) holding Cancel + OK/Confirm OR birthday popup text
             if (found.length === 0) {
               const allLeaves = Array.from(document.querySelectorAll('button, [role="button"], a, span, div'));
               const anchorLeaf = allLeaves.find(node => {
@@ -348,17 +437,22 @@ object AutomationManager {
               });
               if (anchorLeaf) {
                 let container = anchorLeaf.parentElement;
-                for (let step = 0; step < 6 && container && container !== document.body; step++) {
+                let bestCard = null;
+                for (let step = 0; step < 14 && container && container !== document.body && container !== document.documentElement; step++) {
                   const ct = (container.innerText || container.textContent || '').toLowerCase();
-                  if (ct.length > 0 && ct.length <= 650 &&
+                  const cr = container.getBoundingClientRect ? container.getBoundingClientRect() : { width: 0, height: 0 };
+                  if (ct.length > 0 && ct.length <= 900 && cr.height <= (window.innerHeight || 844) * 0.85 &&
                       ((ct.includes('cancel') || ct.includes('বাতিল')) &&
                        (ct.includes('ok') || ct.includes('okay') || ct.includes('confirm') || ct.includes('yes') || ct.includes('agree') || ct.includes('accept') || ct.includes('allow') || ct.includes('continue') || ct.includes('ঠিক আছে')) ||
                        ct.includes('setting your birthday') ||
                        ct.includes('confirm your birthday'))) {
-                    addIfValid(container, 200);
+                    bestCard = container;
                     break;
                   }
                   container = container.parentElement;
+                }
+                if (bestCard) {
+                  addIfValid(bestCard, 250);
                 }
               }
             }
@@ -452,7 +546,7 @@ object AutomationManager {
                 if (!isElementVisible(btn)) continue;
                 if (btn.disabled || btn.getAttribute('aria-disabled') === 'true') continue;
                 const lastClick = parseInt(btn.getAttribute('data-sxfb-last-click') || '0', 10);
-                if (now - lastClick < 1000) continue;
+                if (now - lastClick < 700) continue;
 
                 const txt = getButtonText(btn);
                 if (!txt || txt.length > 36) continue;
@@ -495,7 +589,7 @@ object AutomationManager {
                   parseInt((bestBtn.getAttribute && bestBtn.getAttribute('data-sxfb-click-count')) || '0', 10) || 0,
                   parseInt((targetBtn.getAttribute && targetBtn.getAttribute('data-sxfb-click-count')) || '0', 10) || 0
                 );
-                clickElementSafely(bestBtn, 150);
+                clickElementSafely(bestBtn, 40);
                 // If synthetic JS click didn't dismiss the popup on the first attempt, escalate to a real WebView tap
                 if (prevClicks >= 1 && targetBtn.getBoundingClientRect && window.innerWidth > 0 && window.innerHeight > 0) {
                   const rect = targetBtn.getBoundingClientRect();
@@ -528,31 +622,194 @@ object AutomationManager {
             return 'Typing...';
           }
 
-          // Select a sensible radio option on choice screens (e.g. Gender screen in Create Account)
+          // Select Female or Male randomly on Gender / radio screens (handles native radios AND Meta Bloks rows)
           function handleUncheckedRadioGroups() {
-            if (mode !== 'create_account' && mode !== 'default') return false;
-            const radios = Array.from(document.querySelectorAll('input[type="radio"]')).filter(r => !r.disabled && isElementVisible(r));
-            if (radios.length < 2) return false;
-            const groups = {};
-            for (const r of radios) {
-              const gName = r.name || '__default__';
-              if (!groups[gName]) groups[gName] = [];
-              groups[gName].push(r);
+            if (mode !== 'create_account' && mode !== 'default') return 'none';
+
+            function isFemaleLabel(txt) {
+              const t = (txt || '').toLowerCase();
+              return /\bfemale\b/.test(t) || t.includes('মহিলা') || t.includes('নারী') || t.includes('महिला') || t.includes('أنثى');
             }
-            let selectedAny = false;
-            Object.values(groups).forEach(group => {
-              if (group.some(r => r.checked)) return;
-              // Prefer Female/Male standard option rather than Custom which opens extra inputs
-              const preferred = group.find(r => {
-                const hint = ((r.value || '') + ' ' + (r.id || '') + ' ' + (r.parentElement ? r.parentElement.innerText : '')).toLowerCase();
-                return hint.includes('male') || hint.includes('female') || hint.includes('পুরুষ') || hint.includes('মহিলা');
-              }) || group[0];
-              if (preferred) {
-                clickElementSafely(preferred, 100);
-                selectedAny = true;
-              }
+            function isMaleLabel(txt) {
+              const t = (txt || '').toLowerCase();
+              return !isFemaleLabel(t) && (/\bmale\b/.test(t) || t.includes('পুরুষ') || t.includes('पुरुष') || t.includes('ذكر'));
+            }
+            function isGenderScreen() {
+              return bodyText.includes('what\'s your gender') ||
+                bodyText.includes('choose a gender') ||
+                bodyText.includes('your gender') ||
+                bodyText.includes('লিঙ্গ নির্বাচন') ||
+                bodyText.includes('আপনার লিঙ্গ');
+            }
+
+            // Helper to extract readable hint for a radio input or row
+            function radioHint(r) {
+              let labelTxt = '';
+              try {
+                if (r.id) {
+                  const esc = (window.CSS && CSS.escape) ? CSS.escape(r.id) : r.id;
+                  const lbl = document.querySelector('label[for="' + esc + '"]');
+                  if (lbl) labelTxt += ' ' + (lbl.innerText || lbl.textContent || '');
+                }
+                const wrapLbl = r.closest && r.closest('label');
+                if (wrapLbl) labelTxt += ' ' + (wrapLbl.innerText || wrapLbl.textContent || '');
+                if (r.parentElement && r.parentElement.innerText && r.parentElement.innerText.length < 120) {
+                  labelTxt += ' ' + r.parentElement.innerText;
+                }
+                if (r.parentElement && r.parentElement.parentElement && r.parentElement.parentElement.innerText && r.parentElement.parentElement.innerText.length < 120) {
+                  labelTxt += ' ' + r.parentElement.parentElement.innerText;
+                }
+              } catch (e) {}
+              return ((r.value || '') + ' ' + (r.id || '') + ' ' + (r.getAttribute ? (r.getAttribute('aria-label') || '') : '') + ' ' + labelTxt)
+                .replace(/\s+/g, ' ')
+                .toLowerCase()
+                .trim();
+            }
+
+            // 1. Native <input type="radio"> groups (supports hidden inputs inside visible clickable labels/rows)
+            const allRadios = Array.from(document.querySelectorAll('input[type="radio"]')).filter(r => !r.disabled);
+            const usableRadios = allRadios.filter(r => {
+              if (isElementVisible(r)) return true;
+              const lbl = r.closest && r.closest('label');
+              if (lbl && isElementVisible(lbl)) return true;
+              return r.parentElement && isElementVisible(r.parentElement);
             });
-            return selectedAny;
+            if (usableRadios.length >= 2) {
+              const groups = {};
+              for (const r of usableRadios) {
+                const gName = r.name || '__default__';
+                if (!groups[gName]) groups[gName] = [];
+                groups[gName].push(r);
+              }
+              let acted = 'none';
+              Object.values(groups).forEach(group => {
+                if (acted !== 'none') return;
+                if (group.some(r => r.checked)) return;
+                const standardPool = group.filter(r => {
+                  const h = radioHint(r);
+                  return (isFemaleLabel(h) || isMaleLabel(h)) && !h.includes('custom') && !h.includes('more option');
+                });
+                const pool = standardPool.length > 0 ? standardPool : group;
+                const chosen = pool[Math.floor(Math.random() * pool.length)];
+                if (chosen) {
+                  const clickTarget = (chosen.closest && chosen.closest('label')) || chosen;
+                  smartScrollIntoView(clickTarget);
+                  try {
+                    chosen.checked = true;
+                    chosen.dispatchEvent(new Event('input', { bubbles: true }));
+                    chosen.dispatchEvent(new Event('change', { bubbles: true }));
+                  } catch (e) {}
+                  clickElementSafely(clickTarget, 80);
+                  if (clickTarget !== chosen) {
+                    clickElementSafely(chosen, 100);
+                  }
+                  acted = 'selected';
+                }
+              });
+              return acted;
+            }
+
+            // 2. Meta Bloks / React Gender screen: [role="radio"] or clickable Female / Male rows
+            if (isGenderScreen()) {
+              const hasGenderError = bodyText.includes('please choose a gender') || bodyText.includes('choose a gender option');
+              if (
+                hasGenderError &&
+                window.__sxfbNextClickedAfterGenderAt &&
+                window.__sxfbGenderTapAt &&
+                window.__sxfbNextClickedAfterGenderAt > window.__sxfbGenderTapAt &&
+                (Date.now() - window.__sxfbNextClickedAfterGenderAt > 900)
+              ) {
+                window.__sxfbGenderTapDone = false;
+              }
+
+              const roleRadios = Array.from(document.querySelectorAll('[role="radio"]')).filter(isElementVisible);
+              if (roleRadios.length >= 2) {
+                if (roleRadios.some(el => el.getAttribute('aria-checked') === 'true')) {
+                  return 'none'; // Already selected -> proceed to Next button
+                }
+                const femaleOpts = roleRadios.filter(el => isFemaleLabel(getButtonText(el)));
+                const maleOpts = roleRadios.filter(el => isMaleLabel(getButtonText(el)));
+                const pool = [];
+                if (femaleOpts.length > 0) pool.push(femaleOpts[0]);
+                if (maleOpts.length > 0) pool.push(maleOpts[0]);
+                if (pool.length > 0) {
+                  if (typeof window.__sxfbGenderChoiceIdx !== 'number' || window.__sxfbGenderChoiceIdx >= pool.length) {
+                    window.__sxfbGenderChoiceIdx = Math.floor(Math.random() * pool.length);
+                  }
+                  const picked = pool[window.__sxfbGenderChoiceIdx];
+                  const prevAttempts = parseInt(picked.getAttribute('data-sxfb-gender-clicks') || '0', 10) || 0;
+                  picked.setAttribute('data-sxfb-gender-clicks', String(prevAttempts + 1));
+                  smartScrollIntoView(picked);
+                  clickElementSafely(picked, 80);
+                  window.__sxfbGenderTapAt = Date.now();
+                  if (prevAttempts >= 1 && picked.getBoundingClientRect && window.innerWidth > 0 && window.innerHeight > 0) {
+                    const r = picked.getBoundingClientRect();
+                    if (r.width > 0 && r.height > 0) {
+                      const nx = Math.max(0.02, Math.min(0.98, (r.left + r.width / 2) / window.innerWidth));
+                      const ny = Math.max(0.02, Math.min(0.98, (r.top + r.height / 2) / window.innerHeight));
+                      return 'tap:' + nx.toFixed(4) + ',' + ny.toFixed(4);
+                    }
+                  }
+                  return 'selected';
+                }
+              }
+
+              // Fallback: plain clickable Bloks rows/labels with exact "Female" / "Male" text (no role="radio")
+              // Guard: only treat as radio screen if BOTH Female and Male non-combobox rows are visible together
+              if (!window.__sxfbGenderTapDone && !document.querySelector('[role="combobox"]')) {
+                const textLeaves = Array.from(document.querySelectorAll('span, div, label, button, [role="button"]')).filter(node => {
+                  if (!isElementVisible(node)) return false;
+                  if (node.children && node.children.length > 1) return false;
+                  if (node.closest && node.closest('[role="combobox"], [aria-haspopup="listbox"], [role="listbox"]')) return false;
+                  const t = (node.innerText || node.textContent || '').replace(/\s+/g, ' ').toLowerCase().trim();
+                  return t === 'female' || t === 'male' || t === 'মহিলা' || t === 'পুরুষ';
+                });
+                const femaleRow = textLeaves.find(n => isFemaleLabel(n.innerText || n.textContent));
+                const maleRow = textLeaves.find(n => isMaleLabel(n.innerText || n.textContent));
+                const rowPool = [];
+                if (femaleRow) rowPool.push(femaleRow);
+                if (maleRow) rowPool.push(maleRow);
+                if (rowPool.length >= 2) {
+                  if (typeof window.__sxfbGenderChoiceIdx !== 'number' || window.__sxfbGenderChoiceIdx >= rowPool.length) {
+                    window.__sxfbGenderChoiceIdx = Math.floor(Math.random() * rowPool.length);
+                  }
+                  const chosenLeaf = rowPool[window.__sxfbGenderChoiceIdx];
+                  const rowTarget = promoteClickableAncestor(chosenLeaf);
+                  // Walk up to find full clickable row card if available (never document.body)
+                  let tapTarget = rowTarget;
+                  if (
+                    tapTarget === chosenLeaf &&
+                    chosenLeaf.parentElement &&
+                    chosenLeaf.parentElement !== document.body &&
+                    chosenLeaf.parentElement !== document.documentElement &&
+                    isElementVisible(chosenLeaf.parentElement)
+                  ) {
+                    const pr = chosenLeaf.parentElement.getBoundingClientRect();
+                    if (pr.height <= 96 && pr.width >= 120) tapTarget = chosenLeaf.parentElement;
+                  }
+                  const prevAttempts = parseInt((tapTarget.getAttribute && tapTarget.getAttribute('data-sxfb-gender-clicks')) || '0', 10) || 0;
+                  if (tapTarget.setAttribute) tapTarget.setAttribute('data-sxfb-gender-clicks', String(prevAttempts + 1));
+                  smartScrollIntoView(tapTarget);
+                  clickElementSafely(tapTarget, 80);
+                  window.__sxfbGenderTapAt = Date.now();
+                  if (prevAttempts >= 1 && tapTarget.getBoundingClientRect && window.innerWidth > 0 && window.innerHeight > 0) {
+                    window.__sxfbGenderTapDone = true;
+                    const r = tapTarget.getBoundingClientRect();
+                    if (r.width > 0 && r.height > 0) {
+                      const nx = Math.max(0.02, Math.min(0.98, (r.left + r.width / 2) / window.innerWidth));
+                      const ny = Math.max(0.02, Math.min(0.98, (r.top + r.height / 2) / window.innerHeight));
+                      return 'tap:' + nx.toFixed(4) + ',' + ny.toFixed(4);
+                    }
+                  }
+                  if (prevAttempts >= 1) {
+                    window.__sxfbGenderTapDone = true;
+                  }
+                  return 'selected';
+                }
+              }
+            }
+
+            return 'none';
           }
 
           // Native Value Setter bypasses React/Vue/SPA overridden value descriptors and resets _valueTracker
@@ -578,46 +835,84 @@ object AutomationManager {
             }
           }
 
-          function keyCodeNameForChar(ch) {
-            if (ch >= 'a' && ch <= 'z') return 'Key' + ch.toUpperCase();
-            if (ch >= 'A' && ch <= 'Z') return 'Key' + ch;
-            if (ch >= '0' && ch <= '9') return 'Digit' + ch;
-            if (ch === ' ') return 'Space';
-            if (ch === '@') return 'Digit2';
-            if (ch === '.') return 'Period';
-            if (ch === '-') return 'Minus';
-            if (ch === '+') return 'Equal';
-            if (ch === '_') return 'Minus';
-            return 'Unidentified';
+          function getWindowsKeyMeta(ch) {
+            const shiftedSymbols = {
+              '!': 'Digit1', '@': 'Digit2', '#': 'Digit3', '$': 'Digit4', '%': 'Digit5',
+              '^': 'Digit6', '&': 'Digit7', '*': 'Digit8', '(': 'Digit9', ')': 'Digit0',
+              '_': 'Minus', '+': 'Equal', '{': 'BracketLeft', '}': 'BracketRight',
+              '|': 'Backslash', ':': 'Semicolon', '"': 'Quote', '<': 'Comma',
+              '>': 'Period', '?': 'Slash', '~': 'Backquote'
+            };
+            if (ch >= 'A' && ch <= 'Z') {
+              return { code: 'Key' + ch, shiftKey: true };
+            }
+            if (ch >= 'a' && ch <= 'z') {
+              return { code: 'Key' + ch.toUpperCase(), shiftKey: false };
+            }
+            if (ch >= '0' && ch <= '9') {
+              return { code: 'Digit' + ch, shiftKey: false };
+            }
+            if (shiftedSymbols[ch]) {
+              return { code: shiftedSymbols[ch], shiftKey: true };
+            }
+            if (ch === ' ') return { code: 'Space', shiftKey: false };
+            if (ch === '.') return { code: 'Period', shiftKey: false };
+            if (ch === ',') return { code: 'Comma', shiftKey: false };
+            if (ch === '-') return { code: 'Minus', shiftKey: false };
+            if (ch === '=') return { code: 'Equal', shiftKey: false };
+            if (ch === '/') return { code: 'Slash', shiftKey: false };
+            return { code: 'Unidentified', shiftKey: false };
+          }
+
+          function dispatchSpecialKey(element, keyName, codeName, keyCodeNum) {
+            try {
+              const opts = {
+                key: keyName,
+                code: codeName,
+                which: keyCodeNum,
+                keyCode: keyCodeNum,
+                location: keyName === 'Shift' ? 1 : 0,
+                repeat: false,
+                bubbles: true,
+                cancelable: true
+              };
+              element.dispatchEvent(new KeyboardEvent('keydown', opts));
+              element.dispatchEvent(new KeyboardEvent('keyup', opts));
+            } catch (e) {}
           }
 
           function dispatchSingleKeystroke(element, ch, typedSoFar) {
             const codeNum = ch.charCodeAt(0);
-            const codeStr = keyCodeNameForChar(ch);
+            const meta = getWindowsKeyMeta(ch);
+            const keyOpts = {
+              key: ch,
+              code: meta.code,
+              which: codeNum,
+              keyCode: codeNum,
+              charCode: codeNum,
+              shiftKey: meta.shiftKey,
+              location: 0,
+              repeat: false,
+              bubbles: true,
+              cancelable: true
+            };
+
+            // Windows PC keyboard mode dispatches ShiftLeft around uppercase/shifted characters
+            if (windowsKeyboard && meta.shiftKey) {
+              try {
+                element.dispatchEvent(new KeyboardEvent('keydown', {
+                  key: 'Shift', code: 'ShiftLeft', keyCode: 16, which: 16, location: 1, shiftKey: true, bubbles: true, cancelable: true
+                }));
+              } catch (e) {}
+            }
 
             // 1. keydown
-            element.dispatchEvent(new KeyboardEvent('keydown', {
-              key: ch,
-              code: codeStr,
-              which: codeNum,
-              keyCode: codeNum,
-              charCode: codeNum,
-              bubbles: true,
-              cancelable: true
-            }));
+            element.dispatchEvent(new KeyboardEvent('keydown', keyOpts));
 
             // 2. keypress
-            element.dispatchEvent(new KeyboardEvent('keypress', {
-              key: ch,
-              code: codeStr,
-              which: codeNum,
-              keyCode: codeNum,
-              charCode: codeNum,
-              bubbles: true,
-              cancelable: true
-            }));
+            element.dispatchEvent(new KeyboardEvent('keypress', keyOpts));
 
-            // 3. beforeinput (used by modern editors and Bloks)
+            // 3. beforeinput (used by modern editors, React Comet, and Bloks)
             try {
               element.dispatchEvent(new InputEvent('beforeinput', {
                 data: ch,
@@ -643,15 +938,15 @@ object AutomationManager {
             }
 
             // 6. keyup
-            element.dispatchEvent(new KeyboardEvent('keyup', {
-              key: ch,
-              code: codeStr,
-              which: codeNum,
-              keyCode: codeNum,
-              charCode: codeNum,
-              bubbles: true,
-              cancelable: true
-            }));
+            element.dispatchEvent(new KeyboardEvent('keyup', keyOpts));
+
+            if (windowsKeyboard && meta.shiftKey) {
+              try {
+                element.dispatchEvent(new KeyboardEvent('keyup', {
+                  key: 'Shift', code: 'ShiftLeft', keyCode: 16, which: 16, location: 1, shiftKey: false, bubbles: true, cancelable: true
+                }));
+              } catch (e) {}
+            }
           }
 
           // Synthetic Keystroke + Native Value Setter Typing Engine
@@ -703,12 +998,13 @@ object AutomationManager {
             }
           }
 
-          // Visible human-paced character-by-character typing queue for First Name, Last Name, Age, Phone, Password, etc.
+          // Visible human-paced character-by-character typing queue.
+          // Desktop mode uses Windows PC keyboard events + Tab field navigation; Mobile mode uses mobile keystroke cadence.
           function runHumanTypingQueue(queue) {
             if (!queue || queue.length === 0) return false;
             const totalChars = queue.reduce((sum, item) => sum + String(item.text || '').length, 0);
             window.__sxfbTypingActive = true;
-            window.__sxfbTypingUntil = Date.now() + Math.max(1500, totalChars * 140 + queue.length * 600);
+            window.__sxfbTypingUntil = Date.now() + Math.max(1500, totalChars * 155 + queue.length * 650);
 
             function typeNextField(fieldIndex) {
               if (fieldIndex >= queue.length) {
@@ -724,7 +1020,7 @@ object AutomationManager {
                 return;
               }
               try {
-                if (el.scrollIntoView) el.scrollIntoView({ block: 'center', behavior: 'instant' });
+                smartScrollIntoView(el);
                 el.focus();
                 el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
                 el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true }));
@@ -745,14 +1041,20 @@ object AutomationManager {
                       el.dispatchEvent(new Event('input', { bubbles: true }));
                     }
                     el.dispatchEvent(new Event('change', { bubbles: true }));
+                    if (windowsKeyboard && fieldIndex + 1 < queue.length) {
+                      dispatchSpecialKey(el, 'Tab', 'Tab', 9);
+                    }
                     el.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
                     el.blur();
                     if (entry.fieldKind === 'age' && el.setAttribute) {
                       el.setAttribute('data-sxfb-age-tried', String(el.value || targetText));
                     }
+                    if (entry.fieldKind === 'name_retry') {
+                      window.__sxfbNameRetried = true;
+                    }
                   } catch (e) {}
                   if (fieldIndex + 1 < queue.length) {
-                    setTimeout(() => typeNextField(fieldIndex + 1), 220);
+                    setTimeout(() => typeNextField(fieldIndex + 1), windowsKeyboard ? 260 : 220);
                   } else {
                     typeNextField(fieldIndex + 1);
                   }
@@ -766,7 +1068,9 @@ object AutomationManager {
                   setNativeValue(el, typedSoFar);
                 }
                 charIndex++;
-                const delay = 55 + Math.floor(Math.random() * 45);
+                const delay = windowsKeyboard
+                  ? (60 + Math.floor(Math.random() * 55))
+                  : (55 + Math.floor(Math.random() * 45));
                 setTimeout(typeNextChar, delay);
               }
               typeNextChar();
@@ -879,6 +1183,157 @@ object AutomationManager {
             return false;
           }
 
+          function selectGenderOption(selectEl) {
+            if (!selectEl || !selectEl.options || selectEl.options.length === 0) return false;
+            const validOpts = Array.from(selectEl.options).filter(o => !o.disabled && String(o.value || '').trim() !== '');
+            const pick = validOpts.find(o => {
+              const t = String(o.text || o.value || '').toLowerCase().trim();
+              return t === 'female' || t === 'male' || t === 'মহিলা' || t === 'পুরুষ';
+            }) || validOpts.find(o => {
+              const t = String(o.text || '').toLowerCase();
+              return !t.includes('select') && !t.includes('custom');
+            });
+            if (pick) {
+              setNativeValue(selectEl, pick.value);
+              selectEl.dispatchEvent(new Event('input', { bubbles: true }));
+              selectEl.dispatchEvent(new Event('change', { bubbles: true }));
+              return String(selectEl.value || '').trim() !== '';
+            }
+            return false;
+          }
+
+          // Detect & operate custom React/Comet combobox dropdowns (e.g. Desktop Month / Day / Year / "Select your gender")
+          const MONTH_NAMES = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+          const MONTH_SHORT = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+          function getDropdownText(el) {
+            return (el.innerText || el.textContent || el.getAttribute('aria-label') || '').replace(/\s+/g, ' ').toLowerCase().trim();
+          }
+
+          function classifyCustomDropdown(el) {
+            const rawTxt = getDropdownText(el);
+            const hint = (getFieldHintText(el) + ' ' + rawTxt).toLowerCase();
+            if (hint.includes('select your gender') || hint.includes('gender') || hint.includes('লিঙ্গ')) return 'gender';
+            if (rawTxt === 'month' || hint.includes('birth month') || hint.includes('month') || hint.includes('মাস')) return 'month';
+            if (rawTxt === 'day' || hint.includes('birth day') || hint.includes('day') || hint.includes('দিন')) return 'day';
+            if (rawTxt === 'year' || hint.includes('birth year') || hint.includes('year') || hint.includes('বছর')) return 'year';
+            return 'unknown';
+          }
+
+          function isCustomDropdownUnselected(el, kind) {
+            const txt = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').toLowerCase().trim();
+            if (!txt) return true;
+            if (kind === 'month') return txt === 'month' || txt === 'mm' || txt.includes('select month') || txt === 'মাস';
+            if (kind === 'day') return txt === 'day' || txt === 'dd' || txt.includes('select day') || txt === 'দিন';
+            if (kind === 'year') return txt === 'year' || txt === 'yyyy' || txt.includes('select year') || txt === 'বছর';
+            if (kind === 'gender') return txt === 'gender' || txt.includes('select your gender') || txt.includes('select gender') || txt === 'লিঙ্গ';
+            return false;
+          }
+
+          function handleOpenCustomListbox() {
+            const listboxes = Array.from(document.querySelectorAll('[role="listbox"], [role="menu"]')).filter(isElementVisible);
+            let options = [];
+            for (const lb of listboxes) {
+              const foundOpts = Array.from(lb.querySelectorAll('[role="option"], [role="menuitem"], [role="menuitemradio"], li, div[tabindex]')).filter(o => {
+                if (!isElementVisible(o)) return false;
+                const t = (o.innerText || o.textContent || '').replace(/\s+/g, ' ').trim();
+                return t.length > 0 && t.length <= 36;
+              });
+              if (foundOpts.length >= 2) {
+                options = foundOpts;
+                break;
+              }
+            }
+            if (options.length === 0) return 'none';
+
+            let kind = window.__sxfbPendingDropdownKind || '';
+            const optTexts = options.map(o => (o.innerText || o.textContent || '').replace(/\s+/g, ' ').toLowerCase().trim());
+            if (!kind) {
+              if (optTexts.some(t => t === 'female' || t === 'male')) kind = 'gender';
+              else if (optTexts.some(t => MONTH_NAMES.includes(t) || MONTH_SHORT.includes(t))) kind = 'month';
+              else if (optTexts.some(t => /^(19|20)\d{2}$/.test(t))) kind = 'year';
+              else if (optTexts.some(t => /^([1-9]|[12]\d|3[01])$/.test(t))) kind = 'day';
+            }
+
+            let targetOpt = null;
+            if (kind === 'gender') {
+              const genderMatches = options.filter(o => {
+                const t = (o.innerText || o.textContent || '').replace(/\s+/g, ' ').toLowerCase().trim();
+                return /^(female|male|মহিলা|পুরুষ)(\b|$)/.test(t);
+              });
+              if (genderMatches.length > 0) {
+                targetOpt = genderMatches[Math.floor(Math.random() * genderMatches.length)];
+              }
+            } else if (kind === 'month') {
+              const idx = Math.floor(Math.random() * 12);
+              const wantFull = MONTH_NAMES[idx];
+              const wantShort = MONTH_SHORT[idx];
+              targetOpt = options.find(o => {
+                const t = (o.innerText || o.textContent || '').toLowerCase().trim();
+                return t === wantFull || t === wantShort || t === String(idx + 1);
+              }) || options.find(o => MONTH_NAMES.includes((o.innerText || o.textContent || '').toLowerCase().trim()));
+            } else if (kind === 'day') {
+              const wantDay = String(1 + Math.floor(Math.random() * 28));
+              targetOpt = options.find(o => (o.innerText || o.textContent || '').trim() === wantDay) || options[0];
+            } else if (kind === 'year') {
+              const cy = new Date().getFullYear();
+              const wantYear = cy - (30 + Math.floor(Math.random() * 16));
+              targetOpt = options.find(o => (o.innerText || o.textContent || '').trim() === String(wantYear)) ||
+                options.find(o => {
+                  const y = parseInt((o.innerText || o.textContent || '').trim(), 10);
+                  return !isNaN(y) && y >= cy - 50 && y <= cy - 22;
+                });
+            }
+
+            if (!targetOpt) return 'none';
+            const optAttempts = parseInt((targetOpt.getAttribute && targetOpt.getAttribute('data-sxfb-opt-attempts')) || '0', 10) || 0;
+            if (targetOpt.setAttribute) targetOpt.setAttribute('data-sxfb-opt-attempts', String(optAttempts + 1));
+            window.__sxfbPendingDropdownKind = '';
+            smartScrollIntoView(targetOpt);
+            if (windowsKeyboard) {
+              try {
+                targetOpt.focus();
+                dispatchSpecialKey(targetOpt, 'Enter', 'Enter', 13);
+              } catch (e) {}
+            }
+            clickElementSafely(targetOpt, 40);
+            if (optAttempts >= 1 && targetOpt.getBoundingClientRect && window.innerWidth > 0 && window.innerHeight > 0) {
+              const r = targetOpt.getBoundingClientRect();
+              if (r.width > 0 && r.height > 0) {
+                const nx = Math.max(0.02, Math.min(0.98, (r.left + r.width / 2) / window.innerWidth));
+                const ny = Math.max(0.02, Math.min(0.98, (r.top + r.height / 2) / window.innerHeight));
+                return 'tap:' + nx.toFixed(4) + ',' + ny.toFixed(4);
+              }
+            }
+            return 'selected';
+          }
+
+          function findCustomDropdownControls() {
+            const seen = new Set();
+            const result = [];
+            const candidates = Array.from(document.querySelectorAll(
+              '[role="combobox"], [aria-haspopup="listbox"], [aria-haspopup="menu"], div[tabindex="0"], button[aria-expanded]'
+            ));
+            for (const el of candidates) {
+              if (seen.has(el) || el.tagName === 'SELECT' || el.tagName === 'INPUT') continue;
+              if (el.getAttribute && el.getAttribute('role') === 'radio') continue;
+              if (!isElementVisible(el)) continue;
+              if (el.disabled || (el.getAttribute && el.getAttribute('aria-disabled') === 'true')) continue;
+              const txt = getDropdownText(el);
+              if (!txt || txt.length > 40) continue;
+              const isExplicitCombo = el.getAttribute('role') === 'combobox' ||
+                el.getAttribute('aria-haspopup') === 'listbox' ||
+                el.getAttribute('aria-haspopup') === 'menu' ||
+                el.hasAttribute('aria-expanded');
+              const kind = classifyCustomDropdown(el);
+              if (kind === 'unknown') continue;
+              if (!isExplicitCombo && !isCustomDropdownUnselected(el, kind)) continue;
+              seen.add(el);
+              result.push({ el, kind });
+            }
+            return result;
+          }
+
           function classifyField(input) {
             const type = (input.type || '').toLowerCase();
             const name = (input.name || '').toLowerCase();
@@ -949,6 +1404,17 @@ object AutomationManager {
             return 'unknown';
           }
 
+          // Handle already-open custom listbox dropdowns (Desktop Month / Day / Year / Gender)
+          if (mode === 'create_account' || mode === 'default') {
+            const lbResult = handleOpenCustomListbox();
+            if (lbResult === 'selected') {
+              return 'Action executed';
+            }
+            if (typeof lbResult === 'string' && lbResult.startsWith('tap:')) {
+              return 'Dropdown|' + lbResult;
+            }
+          }
+
           // 1. Scan visible editable fields, type into empty ones via Native Value Setter,
           //    and track whether any fillable required/step field remains empty.
           const inputs = Array.from(document.querySelectorAll('input, textarea, select'));
@@ -959,10 +1425,36 @@ object AutomationManager {
           const touchedForms = new Set();
           const typingQueue = [];
 
+          // If Desktop registration rejected the generated name with the red name-policy error, retry once with a fresh everyday name
+          const hasNamePolicyError =
+            bodyText.includes('we require everyone to use the name') ||
+            bodyText.includes('name policies') ||
+            bodyText.includes('enter your real name');
+          if (mode === 'create_account' && hasNamePolicyError && !window.__sxfbNameRetried) {
+            const fnEl = inputs.find(inp => isElementVisible(inp) && classifyField(inp) === 'first_name' && (inp.getAttribute('aria-invalid') === 'true' || Boolean(inp.value)));
+            const lnEl = inputs.find(inp => isElementVisible(inp) && classifyField(inp) === 'last_name' && (inp.getAttribute('aria-invalid') === 'true' || Boolean(inp.value)));
+            if (fnEl && generatedFirstName && String(fnEl.value || '').toLowerCase() !== generatedFirstName.toLowerCase()) {
+              typingQueue.push({ el: fnEl, text: generatedFirstName, fieldKind: 'name_retry' });
+            }
+            if (lnEl && generatedLastName && String(lnEl.value || '').toLowerCase() !== generatedLastName.toLowerCase()) {
+              typingQueue.push({ el: lnEl, text: generatedLastName, fieldKind: 'name_retry' });
+            }
+          }
+
           inputs.forEach(input => {
             const type = (input.type || '').toLowerCase();
             if (skipTypes.has(type) || input.disabled || input.readOnly) return;
             if (!isElementVisible(input)) return;
+
+            const hintForSelect = input.tagName === 'SELECT' ? getFieldHintText(input) : '';
+            if (input.tagName === 'SELECT' && (hintForSelect.includes('gender') || hintForSelect.includes('লিঙ্গ'))) {
+              const curVal = String(input.value || '').trim();
+              if (!curVal) {
+                if (selectGenderOption(input)) filledAny = true;
+                else missingRequiredField = true;
+              }
+              return;
+            }
 
             const fieldKind = classifyField(input);
             if (fieldKind === 'unknown') {
@@ -1000,6 +1492,10 @@ object AutomationManager {
                 typingQueue.push({ el: input, text: String(randomAge), fieldKind: 'age' });
               }
             } else if (fieldKind === 'phone') {
+              // Ignore top Desktop Log In bar input on login/identify when it shares a form with a password box
+              if (mode === 'find_my_account' && input.form && input.form.querySelector('input[type="password"]')) {
+                return;
+              }
               if (numberToFill) {
                 const phoneValue = type === 'number' ? numberToFill.replace(/\D/g, '') : numberToFill;
                 if (phoneValue) typingQueue.push({ el: input, text: phoneValue });
@@ -1008,6 +1504,22 @@ object AutomationManager {
                 missingRequiredField = true;
               }
             } else if (fieldKind === 'email') {
+              if (mode === 'find_my_account' && input.form && input.form.querySelector('input[type="password"]')) {
+                return;
+              }
+              // On Mobile Create Account email screen, prefer switching to "Sign up with mobile number" if we have a phone number
+              const switchToMobileCta = mode === 'create_account' && numberToFill && !numberToFill.includes('@')
+                ? Array.from(document.querySelectorAll('button, a, [role="button"], span, div')).find(node => {
+                    if (!isElementVisible(node)) return false;
+                    const t = getButtonText(node);
+                    return t === 'sign up with mobile number' || t === 'use mobile number' || t === 'use phone number' || t === 'মোবাইল নম্বর ব্যবহার করুন';
+                  })
+                : null;
+              if (switchToMobileCta) {
+                clickElementSafely(switchToMobileCta, 80);
+                filledAny = true;
+                return;
+              }
               if (numberToFill) {
                 typingQueue.push({ el: input, text: 'user_' + numberToFill.replace(/\D/g, '').slice(-6) + '@gmail.com' });
               } else {
@@ -1063,9 +1575,50 @@ object AutomationManager {
 
           if (filledAny) {
             statusResult = 'Action executed';
-          } else if (handleUncheckedRadioGroups()) {
-            statusResult = 'Action executed';
-            return statusResult;
+          } else {
+            const radioOutcome = handleUncheckedRadioGroups();
+            if (typeof radioOutcome === 'string' && radioOutcome.startsWith('tap:')) {
+              return 'Gender|' + radioOutcome;
+            }
+            if (radioOutcome === 'selected' || radioOutcome === true) {
+              statusResult = 'Action executed';
+              return statusResult;
+            }
+          }
+
+          // Open unselected custom combobox dropdowns (Month / Day / Year / Select your gender) before clicking Submit
+          if (mode === 'create_account' || mode === 'default') {
+            const customDropdowns = findCustomDropdownControls();
+            const unselectedDd = customDropdowns.find(item => isCustomDropdownUnselected(item.el, item.kind));
+            if (unselectedDd) {
+              const ddEl = unselectedDd.el;
+              const attempts = parseInt((ddEl.getAttribute && ddEl.getAttribute('data-sxfb-dd-attempts')) || '0', 10) || 0;
+              const lastTry = parseInt((ddEl.getAttribute && ddEl.getAttribute('data-sxfb-dd-last')) || '0', 10) || 0;
+              if (Date.now() - lastTry > 900) {
+                window.__sxfbPendingDropdownKind = unselectedDd.kind;
+                if (ddEl.setAttribute) {
+                  ddEl.setAttribute('data-sxfb-dd-attempts', String(attempts + 1));
+                  ddEl.setAttribute('data-sxfb-dd-last', String(Date.now()));
+                }
+                smartScrollIntoView(ddEl);
+                if (windowsKeyboard) {
+                  try {
+                    ddEl.focus();
+                    dispatchSpecialKey(ddEl, 'Enter', 'Enter', 13);
+                  } catch (e) {}
+                }
+                clickElementSafely(ddEl, 80);
+                if (attempts >= 1 && ddEl.getBoundingClientRect && window.innerWidth > 0 && window.innerHeight > 0) {
+                  const r = ddEl.getBoundingClientRect();
+                  if (r.width > 0 && r.height > 0) {
+                    const nx = Math.max(0.02, Math.min(0.98, (r.left + r.width / 2) / window.innerWidth));
+                    const ny = Math.max(0.02, Math.min(0.98, (r.top + r.height / 2) / window.innerHeight));
+                    return 'Dropdown|tap:' + nx.toFixed(4) + ',' + ny.toFixed(4);
+                  }
+                }
+              }
+              return 'Selecting dropdown...';
+            }
           }
 
           // Strict Fill-Before-Click gate: never click submit/next if any known target/required box is still empty
@@ -1089,9 +1642,9 @@ object AutomationManager {
           }
 
           const modePrimaryKeywords = mode === 'find_my_account'
-            ? ['search', 'find account', 'find your account', 'did_submit', 'continue', 'next', 'ok', 'okay', 'confirm', 'yes', 'try again', 'retry', 'submit', 'allow all', 'accept all', 'got it', 'খুঁজুন', 'অনুসন্ধান', 'ঠিক আছে', 'আবার চেষ্টা করুন', 'بحث', 'بحث عن حسابك', 'खोजें']
+            ? ['search', 'find my account', 'find account', 'find your account', 'did_submit', 'continue', 'next', 'ok', 'okay', 'confirm', 'yes', 'try again', 'retry', 'submit', 'allow all', 'accept all', 'got it', 'খুঁজুন', 'অনুসন্ধান', 'ঠিক আছে', 'আবার চেষ্টা করুন', 'بحث', 'بحث عن حسابك', 'खोजें']
             : mode === 'create_account'
-              ? ['next', 'continue', 'sign up', 'create account', 'create new account', 'register', 'ok', 'okay', 'confirm', 'yes', 'i agree', 'agree', 'accept all', 'accept', 'allow all', 'allow', 'got it', 'get started', 'save', 'proceed', 'try again', 'retry', 'submit', 'done', 'create', 'use mobile number', 'use phone number', 'নিবন্ধন', 'পরবর্তী', 'এগিয়ে যান', 'চালিয়ে যান', 'ঠিক আছে', 'সম্মত', 'হ্যাঁ', 'إنشاء', 'تسجيل', 'التالي', 'متابعة', 'موافق', 'حسناً']
+              ? ['next', 'continue', 'sign up', 'submit', 'create account', 'create new account', 'register', 'ok', 'okay', 'confirm', 'yes', 'i agree', 'agree', 'accept all', 'accept', 'allow all', 'allow', 'got it', 'get started', 'save', 'proceed', 'try again', 'retry', 'done', 'create', 'use mobile number', 'use phone number', 'নিবন্ধন', 'পরবর্তী', 'এগিয়ে যান', 'চালিয়ে যান', 'ঠিক আছে', 'সম্মত', 'হ্যাঁ', 'إنشاء', 'تسجيل', 'التالي', 'متابعة', 'موافق', 'حسناً']
               : ['submit', 'continue', 'next', 'ok', 'okay', 'confirm', 'yes', 'search', 'sign up', 'register', 'log in', 'login', 'get started', 'i agree', 'agree', 'accept all', 'accept', 'allow all', 'allow', 'got it', 'save', 'proceed', 'try again', 'retry', 'done', 'পরবর্তী', 'অনুসন্ধান', 'খুঁজুন', 'এগিয়ে যান', 'চালিয়ে যান', 'ঠিক আছে'];
 
           function findBestActionButton() {
@@ -1187,10 +1740,20 @@ object AutomationManager {
 
           if (targetButton) {
             const clickCount = parseInt((targetButton.getAttribute && targetButton.getAttribute('data-sxfb-click-count')) || '0', 10) || 0;
-            clickElementSafely(targetButton, filledAny ? 350 : 150);
+            clickElementSafely(targetButton, filledAny ? 350 : 80);
             clickedButton = true;
+            window.__sxfbNextClickedAfterGenderAt = Date.now();
 
-            // If repeated clicks on Next/Submit didn't advance the page, also press Enter on the last visible input
+            // If synthetic JS click didn't advance the page, escalate to real WebView tap (and Enter if input exists)
+            if (clickCount >= 1 && targetButton.getBoundingClientRect && window.innerWidth > 0 && window.innerHeight > 0) {
+              const rect = targetButton.getBoundingClientRect();
+              if (rect.width > 0 && rect.height > 0) {
+                const nx = Math.max(0.02, Math.min(0.98, (rect.left + rect.width / 2) / window.innerWidth));
+                const ny = Math.max(0.02, Math.min(0.98, (rect.top + rect.height / 2) / window.innerHeight));
+                return 'Action|tap:' + nx.toFixed(4) + ',' + ny.toFixed(4);
+              }
+            }
+
             if (clickCount >= 2) {
               const visibleInput = inputs.find(inp => !skipTypes.has((inp.type || '').toLowerCase()) && isElementVisible(inp) && inp.value && String(inp.value).trim() !== '');
               if (visibleInput) {
@@ -1225,6 +1788,7 @@ object AutomationManager {
     automationMode: AutomationMode,
     configuredPassword: String = "",
     startUrl: String = "",
+    isDesktopMode: Boolean = false,
     onNumberCategorized: (String, Boolean) -> Unit,
     onNumberConsumed: (String) -> Unit
   ) {
@@ -1240,13 +1804,20 @@ object AutomationManager {
       serialNumbers = serialNumbers,
       automationMode = automationMode,
       configuredPassword = configuredPassword,
-      startUrl = startUrl
+      startUrl = startUrl,
+      isDesktopMode = isDesktopMode
     )
     webView.evaluateJavascript(script) { result ->
       val raw = result ?: ""
       val resStr = raw.trim('"')
-      if (resStr.startsWith("Dialog handled|tap:")) {
-        val coords = resStr.removePrefix("Dialog handled|tap:").split(",")
+      if (
+        resStr.startsWith("Dialog handled|tap:") ||
+        resStr.startsWith("Dropdown|tap:") ||
+        resStr.startsWith("Gender|tap:") ||
+        resStr.startsWith("Action|tap:")
+      ) {
+        val tapPayload = resStr.substringAfter("|tap:")
+        val coords = tapPayload.split(",")
         val normX = coords.getOrNull(0)?.toFloatOrNull()
         val normY = coords.getOrNull(1)?.toFloatOrNull()
         if (normX != null && normY != null) {
@@ -1275,19 +1846,26 @@ object AutomationManager {
         val x = normX * w
         val y = normY * h
         val downTime = SystemClock.uptimeMillis()
-        val downEvent = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, x, y, 0)
-        val upEvent = MotionEvent.obtain(downTime, downTime + 55L, MotionEvent.ACTION_UP, x, y, 0)
+        val downEvent = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, x, y, 0).apply {
+          source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+        }
+        val upEvent = MotionEvent.obtain(downTime, downTime + 55L, MotionEvent.ACTION_UP, x, y, 0).apply {
+          source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+        }
+        syntheticTouchWebViews.add(webView)
         webView.dispatchTouchEvent(downEvent)
         webView.postDelayed({
           try {
             webView.dispatchTouchEvent(upEvent)
           } catch (_: Throwable) {
           } finally {
+            syntheticTouchWebViews.remove(webView)
             downEvent.recycle()
             upEvent.recycle()
           }
         }, 55L)
       } catch (_: Throwable) {
+        syntheticTouchWebViews.remove(webView)
       }
     }
   }

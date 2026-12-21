@@ -117,13 +117,7 @@ object NumberListManager {
   }
 
   fun addAccountFound(context: Context, number: String) {
-    val trimmed = cleanNumberItem(number)
-    if (trimmed.isEmpty()) return
-    val current = loadAccountsFound(context).toMutableList()
-    if (!current.contains(trimmed)) {
-      current.add(trimmed)
-      saveAccountsFound(context, current)
-    }
+    saveFindAccountResult(context, number, hasAccount = true)
   }
 
   fun loadNoAccounts(context: Context): List<String> {
@@ -140,12 +134,34 @@ object NumberListManager {
   }
 
   fun addNoAccount(context: Context, number: String) {
+    saveFindAccountResult(context, number, hasAccount = false)
+  }
+
+  @Synchronized
+  fun saveFindAccountResult(
+    context: Context,
+    number: String,
+    hasAccount: Boolean
+  ): Result<Boolean> {
     val trimmed = cleanNumberItem(number)
-    if (trimmed.isEmpty()) return
-    val current = loadNoAccounts(context).toMutableList()
-    if (!current.contains(trimmed)) {
+    if (trimmed.isEmpty()) {
+      return Result.failure(IllegalArgumentException("Invalid number for result saving"))
+    }
+    return runCatching {
+      val prefs = context.getSharedPreferences(PREFS_NUMBERS, Context.MODE_PRIVATE)
+      val key = if (hasAccount) KEY_ACCOUNTS_FOUND else KEY_NO_ACCOUNTS
+      val current = parseSerialNumbers(prefs.getString(key, "") ?: "").toMutableList()
+      if (current.contains(trimmed)) {
+        return@runCatching false
+      }
       current.add(trimmed)
-      saveNoAccounts(context, current)
+      val committed = prefs.edit()
+        .putString(key, current.joinToString("\n"))
+        .commit()
+      if (!committed) {
+        error("Failed to commit saved result for $trimmed")
+      }
+      true
     }
   }
 
@@ -196,5 +212,187 @@ object NumberListManager {
         outputStream.write(numbers.joinToString("\n").toByteArray(Charsets.UTF_8))
       } ?: error("Could not open output file")
     }
+  }
+}
+
+enum class FindBatchOutcome {
+  ACCOUNT_FOUND,
+  NO_ACCOUNT,
+  ACTION_EXECUTED,
+  OTHER
+}
+
+enum class FindBatchUiState {
+  IDLE,
+  CHECKING,
+  ALL_CHECKED,
+  CLEARING,
+  RELOADING,
+  CLEARED,
+  CLEAR_FAILED
+}
+
+data class FindBatchProgress(
+  val completedCount: Int,
+  val totalCount: Int,
+  val shouldTriggerAutoClear: Boolean,
+  val uiState: FindBatchUiState
+)
+
+/**
+ * Tracks batch completion strictly for AutomationMode.FIND_MY_ACCOUNT.
+ * Guarantees:
+ * - Inactive for CREATE_ACCOUNT, DEFAULT, or empty number lists.
+ * - Counts each submitted number at most once (deduplicating concurrent slot callbacks).
+ * - Only advances on ACCOUNT_FOUND or NO_ACCOUNT when result persistence succeeded.
+ * - Fires shouldTriggerAutoClear = true strictly once when the whole batch finishes.
+ */
+class FindMyAccountBatchCoordinator {
+  private var activeMode: AutomationMode = AutomationMode.DEFAULT
+  private var expectedNumbers: LinkedHashSet<String> = linkedSetOf()
+  private val completedNumbers: LinkedHashSet<String> = linkedSetOf()
+  private var batchActive: Boolean = false
+  private var clearStarted: Boolean = false
+  private var clearCompleted: Boolean = false
+  private var cancelled: Boolean = false
+  var uiState: FindBatchUiState = FindBatchUiState.IDLE
+    private set
+
+  @Synchronized
+  fun startBatch(mode: AutomationMode, numbers: List<String>): FindBatchUiState {
+    activeMode = mode
+    completedNumbers.clear()
+    clearStarted = false
+    clearCompleted = false
+    cancelled = false
+
+    val normalized = numbers
+      .map { NumberListManager.cleanNumberItem(it) }
+      .filter { it.isNotEmpty() }
+      .toCollection(linkedSetOf())
+
+    expectedNumbers = normalized
+    batchActive = (mode == AutomationMode.FIND_MY_ACCOUNT && normalized.isNotEmpty())
+    uiState = if (batchActive) FindBatchUiState.CHECKING else FindBatchUiState.IDLE
+    return uiState
+  }
+
+  @Synchronized
+  fun recordAutomationOutcome(
+    mode: AutomationMode,
+    number: String,
+    outcome: FindBatchOutcome,
+    resultSaved: Boolean
+  ): FindBatchProgress {
+    if (!batchActive ||
+      cancelled ||
+      clearStarted ||
+      clearCompleted ||
+      mode != AutomationMode.FIND_MY_ACCOUNT ||
+      activeMode != AutomationMode.FIND_MY_ACCOUNT
+    ) {
+      return snapshot(shouldTriggerAutoClear = false)
+    }
+
+    if (outcome != FindBatchOutcome.ACCOUNT_FOUND && outcome != FindBatchOutcome.NO_ACCOUNT) {
+      return snapshot(shouldTriggerAutoClear = false)
+    }
+
+    if (!resultSaved) {
+      return snapshot(shouldTriggerAutoClear = false)
+    }
+
+    val cleaned = NumberListManager.cleanNumberItem(number)
+    if (cleaned.isEmpty() || !expectedNumbers.contains(cleaned)) {
+      return snapshot(shouldTriggerAutoClear = false)
+    }
+
+    completedNumbers.add(cleaned)
+
+    val allDone = expectedNumbers.isNotEmpty() && completedNumbers.size >= expectedNumbers.size
+    if (allDone && !clearStarted) {
+      clearStarted = true
+      uiState = FindBatchUiState.ALL_CHECKED
+      return snapshot(shouldTriggerAutoClear = true)
+    }
+
+    uiState = FindBatchUiState.CHECKING
+    return snapshot(shouldTriggerAutoClear = false)
+  }
+
+  @Synchronized
+  fun markClearingSessions(): FindBatchUiState {
+    if (cancelled) return uiState
+    clearStarted = true
+    uiState = FindBatchUiState.CLEARING
+    return uiState
+  }
+
+  @Synchronized
+  fun markReloadingWindows(): FindBatchUiState {
+    if (cancelled) return uiState
+    uiState = FindBatchUiState.RELOADING
+    return uiState
+  }
+
+  @Synchronized
+  fun markClearSucceeded(): FindBatchUiState {
+    if (cancelled) return uiState
+    clearCompleted = true
+    batchActive = false
+    uiState = FindBatchUiState.CLEARED
+    return uiState
+  }
+
+  @Synchronized
+  fun markClearFailed(): FindBatchUiState {
+    if (cancelled) return uiState
+    batchActive = false
+    uiState = FindBatchUiState.CLEAR_FAILED
+    return uiState
+  }
+
+  @Synchronized
+  fun cancelBatch(resetStatus: Boolean = true): FindBatchUiState {
+    cancelled = true
+    batchActive = false
+    clearStarted = false
+    completedNumbers.clear()
+    expectedNumbers.clear()
+    if (resetStatus) {
+      uiState = FindBatchUiState.IDLE
+    }
+    return uiState
+  }
+
+  @Synchronized
+  fun isClearInProgress(): Boolean = clearStarted && !clearCompleted && !cancelled
+
+  @Synchronized
+  fun completedCount(): Int = completedNumbers.size
+
+  @Synchronized
+  fun totalCount(): Int = expectedNumbers.size
+
+  @Synchronized
+  fun statusMessage(): String {
+    return when (uiState) {
+      FindBatchUiState.IDLE -> ""
+      FindBatchUiState.CHECKING -> "Checking numbers (${completedNumbers.size}/${expectedNumbers.size})"
+      FindBatchUiState.ALL_CHECKED -> "All numbers checked"
+      FindBatchUiState.CLEARING -> "Clearing website sessions"
+      FindBatchUiState.RELOADING -> "Reloading windows"
+      FindBatchUiState.CLEARED -> "Website sessions cleared"
+      FindBatchUiState.CLEAR_FAILED -> "Session clear failed"
+    }
+  }
+
+  private fun snapshot(shouldTriggerAutoClear: Boolean): FindBatchProgress {
+    return FindBatchProgress(
+      completedCount = completedNumbers.size,
+      totalCount = expectedNumbers.size,
+      shouldTriggerAutoClear = shouldTriggerAutoClear,
+      uiState = uiState
+    )
   }
 }

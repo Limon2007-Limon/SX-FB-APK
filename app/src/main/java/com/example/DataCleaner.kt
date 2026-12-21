@@ -4,7 +4,11 @@ import android.content.Context
 import android.webkit.CookieManager
 import android.webkit.WebStorage
 import android.webkit.WebView
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.coroutines.resume
 
 /**
  * Clears all accessible app data and storage usage (WebView cache, cookies, WebStorage,
@@ -71,19 +75,7 @@ fun clearAllWindowsSessions(
   webViews: Collection<WebView>,
   onComplete: () -> Unit = {}
 ) {
-  webViews.forEach { webView ->
-    try {
-      webView.stopLoading()
-      webView.evaluateJavascript(
-        "try{localStorage.clear();sessionStorage.clear();}catch(e){}",
-        null
-      )
-      webView.clearHistory()
-      webView.clearFormData()
-      webView.clearSslPreferences()
-    } catch (_: Throwable) {
-    }
-  }
+  clearWebViewSessionsOnly(webViews, clearCache = false)
 
   try {
     WebStorage.getInstance().deleteAllData()
@@ -101,6 +93,113 @@ fun clearAllWindowsSessions(
     }
   } catch (_: Throwable) {
     onComplete()
+  }
+}
+
+/**
+ * Coroutine-friendly website-session-only clearer used after a Find My Account batch completes.
+ * Awaits CookieManager.removeAllCookies callback + flush before returning Result.success(Unit).
+ * Never touches Firebase Auth, Firestore, preferences, number lists, result files, or proxy config.
+ */
+suspend fun clearWebsiteSessions(
+  webViews: Collection<WebView>,
+  clearCache: Boolean = false
+): Result<Unit> = clearWebsiteSessionsInternal(
+  webViews = webViews,
+  clearCache = clearCache,
+  clearWebStorage = { WebStorage.getInstance().deleteAllData() },
+  clearCookiesAsync = { onFinished ->
+    val cookieManager = CookieManager.getInstance()
+    cookieManager.removeAllCookies {
+      cookieManager.flush()
+      onFinished()
+    }
+  }
+)
+
+internal suspend fun clearWebsiteSessionsInternal(
+  webViews: Collection<WebView>,
+  clearCache: Boolean = false,
+  clearWebStorage: () -> Unit,
+  clearCookiesAsync: (onFinished: () -> Unit) -> Unit
+): Result<Unit> = withContext(Dispatchers.Main.immediate) {
+  try {
+    clearWebViewSessionsOnly(webViews, clearCache = clearCache)
+    clearWebStorage()
+    suspendCancellableCoroutine<Unit> { continuation ->
+      try {
+        clearCookiesAsync {
+          if (continuation.isActive) {
+            continuation.resume(Unit)
+          }
+        }
+      } catch (t: Throwable) {
+        if (continuation.isActive) {
+          continuation.resumeWith(Result.failure(t))
+        }
+      }
+    }
+    Result.success(Unit)
+  } catch (t: Throwable) {
+    if (t is kotlinx.coroutines.CancellationException) throw t
+    Result.failure(t)
+  }
+}
+
+internal suspend fun runFindBatchClearAndReload(
+  coordinator: FindMyAccountBatchCoordinator,
+  clearAction: suspend () -> Result<Unit>,
+  activeWindowCount: Int,
+  reloadWindow: (slotId: Int) -> Unit,
+  delayFn: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) },
+  onStateChanged: () -> Unit = {}
+): Result<Unit> {
+  coordinator.markClearingSessions()
+  onStateChanged()
+
+  val clearResult = clearAction()
+  if (clearResult.isFailure) {
+    coordinator.markClearFailed()
+    onStateChanged()
+    return clearResult
+  }
+
+  coordinator.markReloadingWindows()
+  onStateChanged()
+
+  val activeLimit = activeWindowCount.coerceIn(1, 10)
+  val orderedSlots = (1..activeLimit).toList() + ((activeLimit + 1)..10).toList()
+  for ((orderIdx, slotId) in orderedSlots.withIndex()) {
+    reloadWindow(slotId)
+    if (orderIdx < orderedSlots.lastIndex) {
+      delayFn(if (slotId <= activeLimit) 60L else 120L)
+    }
+  }
+
+  coordinator.markClearSucceeded()
+  onStateChanged()
+  return Result.success(Unit)
+}
+
+private fun clearWebViewSessionsOnly(
+  webViews: Collection<WebView>,
+  clearCache: Boolean
+) {
+  webViews.forEach { webView ->
+    try {
+      webView.stopLoading()
+      webView.evaluateJavascript(
+        "try{localStorage.clear();sessionStorage.clear();}catch(e){}",
+        null
+      )
+      if (clearCache) {
+        webView.clearCache(true)
+      }
+      webView.clearHistory()
+      webView.clearFormData()
+      webView.clearSslPreferences()
+    } catch (_: Throwable) {
+    }
   }
 }
 
