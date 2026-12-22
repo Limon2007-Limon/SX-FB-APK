@@ -137,7 +137,7 @@ fun onGoogleSignInClicked(
       throw e
     } catch (e: Exception) {
       Log.e("Auth", "Google Sign-In failed", e)
-      onAuthError(sanitizeAuthError(e.localizedMessage, "Sign in failed"))
+      onAuthError(formatAuthException(e, "Sign in failed"))
     }
   }
 }

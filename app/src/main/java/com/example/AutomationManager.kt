@@ -64,6 +64,41 @@ object AutomationManager {
     val safeFirstName = escapeJsString(countryFirstName)
     val safeLastName = escapeJsString(countryLastName)
 
+    val jsAgeStep = AutomationLanguagePack.toJsArray(AutomationLanguagePack.AGE_STEP_INDICATORS)
+    val jsAlreadyExists = AutomationLanguagePack.toJsArray(AutomationLanguagePack.ALREADY_EXISTS_INDICATORS)
+    val jsAccountFound = AutomationLanguagePack.toJsArray(AutomationLanguagePack.ACCOUNT_FOUND_INDICATORS)
+    val jsNoAccount = AutomationLanguagePack.toJsArray(AutomationLanguagePack.NO_ACCOUNT_INDICATORS)
+    val jsOtpWait = AutomationLanguagePack.toJsArray(AutomationLanguagePack.OTP_WAIT_INDICATORS)
+    val jsDialogCues = AutomationLanguagePack.toJsArray(AutomationLanguagePack.DIALOG_CUES)
+    val jsAppUpsell = AutomationLanguagePack.toJsArray(AutomationLanguagePack.APP_UPSELL_PATTERNS)
+    val jsRetryErrors = AutomationLanguagePack.toJsArray(AutomationLanguagePack.RETRY_ERROR_PATTERNS)
+    val jsDismissKw = AutomationLanguagePack.toJsArray(AutomationLanguagePack.DISMISS_KEYWORDS)
+    val jsRetryKw = AutomationLanguagePack.toJsArray(AutomationLanguagePack.RETRY_KEYWORDS)
+    val jsConfirmKw = AutomationLanguagePack.toJsArray(AutomationLanguagePack.CONFIRM_KEYWORDS)
+    val jsNegativeKw = AutomationLanguagePack.toJsArray(AutomationLanguagePack.NEGATIVE_KEYWORDS)
+    val jsExcludedActions = AutomationLanguagePack.toJsArray(AutomationLanguagePack.EXCLUDED_ACTION_KEYWORDS)
+    val jsCreateExcludeExtra = AutomationLanguagePack.toJsArray(AutomationLanguagePack.CREATE_EXCLUDE_EXTRA)
+    val jsFindExcludeExtra = AutomationLanguagePack.toJsArray(AutomationLanguagePack.FIND_EXCLUDE_EXTRA)
+    val jsCreatePrimaryKw = AutomationLanguagePack.toJsArray(AutomationLanguagePack.CREATE_PRIMARY_KEYWORDS)
+    val jsFindPrimaryKw = AutomationLanguagePack.toJsArray(AutomationLanguagePack.FIND_PRIMARY_KEYWORDS)
+    val jsSwitchMobileCta = AutomationLanguagePack.toJsArray(AutomationLanguagePack.SWITCH_MOBILE_CTA_KEYWORDS)
+    val jsGenderScreen = AutomationLanguagePack.toJsArray(AutomationLanguagePack.GENDER_SCREEN_KEYWORDS)
+    val jsFemaleLabels = AutomationLanguagePack.toJsArray(AutomationLanguagePack.FEMALE_LABELS)
+    val jsMaleLabels = AutomationLanguagePack.toJsArray(AutomationLanguagePack.MALE_LABELS)
+    val jsGenderSkipCustom = AutomationLanguagePack.toJsArray(AutomationLanguagePack.GENDER_SKIP_CUSTOM)
+    val jsFirstNameKw = AutomationLanguagePack.toJsArray(AutomationLanguagePack.FIRST_NAME_KEYWORDS)
+    val jsLastNameKw = AutomationLanguagePack.toJsArray(AutomationLanguagePack.LAST_NAME_KEYWORDS)
+    val jsPasswordKw = AutomationLanguagePack.toJsArray(AutomationLanguagePack.PASSWORD_KEYWORDS)
+    val jsPhoneKw = AutomationLanguagePack.toJsArray(AutomationLanguagePack.PHONE_KEYWORDS)
+    val jsEmailKw = AutomationLanguagePack.toJsArray(AutomationLanguagePack.EMAIL_KEYWORDS)
+    val jsDropdownMonth = AutomationLanguagePack.toJsArray(AutomationLanguagePack.DROPDOWN_MONTH_HINTS)
+    val jsDropdownDay = AutomationLanguagePack.toJsArray(AutomationLanguagePack.DROPDOWN_DAY_HINTS)
+    val jsDropdownYear = AutomationLanguagePack.toJsArray(AutomationLanguagePack.DROPDOWN_YEAR_HINTS)
+    val jsMonthSamples = AutomationLanguagePack.toJsArray(AutomationLanguagePack.LOCALIZED_MONTH_SAMPLES)
+    val jsNamePolicyErrors = AutomationLanguagePack.toJsArray(AutomationLanguagePack.NAME_POLICY_ERROR_INDICATORS)
+    val jsSmsDelivery = AutomationLanguagePack.toJsArray(AutomationLanguagePack.SMS_DELIVERY_KEYWORDS)
+    val jsWhatsappDelivery = AutomationLanguagePack.toJsArray(AutomationLanguagePack.WHATSAPP_DELIVERY_KEYWORDS)
+
     return """
       (function() {
         try {
@@ -77,6 +112,76 @@ object AutomationManager {
           const generatedLastName = '$safeLastName';
           const generatedFullName = '$safeFirstName $safeLastName';
           let statusResult = 'Idle';
+
+          const lpAgeStep = $jsAgeStep;
+          const lpAlreadyExists = $jsAlreadyExists;
+          const lpAccountFound = $jsAccountFound;
+          const lpNoAccount = $jsNoAccount;
+          const lpOtpWait = $jsOtpWait;
+          const lpDialogCues = $jsDialogCues;
+          const lpAppUpsell = $jsAppUpsell;
+          const lpRetryErrors = $jsRetryErrors;
+          const lpDismissKw = $jsDismissKw;
+          const lpRetryKw = $jsRetryKw;
+          const lpConfirmKw = $jsConfirmKw;
+          const lpNegativeKw = $jsNegativeKw;
+          const lpExcludedActions = $jsExcludedActions;
+          const lpCreateExcludeExtra = $jsCreateExcludeExtra;
+          const lpFindExcludeExtra = $jsFindExcludeExtra;
+          const lpCreatePrimaryKw = $jsCreatePrimaryKw;
+          const lpFindPrimaryKw = $jsFindPrimaryKw;
+          const lpSwitchMobileCta = $jsSwitchMobileCta;
+          const lpGenderScreen = $jsGenderScreen;
+          const lpFemaleLabels = $jsFemaleLabels;
+          const lpMaleLabels = $jsMaleLabels;
+          const lpGenderSkipCustom = $jsGenderSkipCustom;
+          const lpFirstNameKw = $jsFirstNameKw;
+          const lpLastNameKw = $jsLastNameKw;
+          const lpPasswordKw = $jsPasswordKw;
+          const lpPhoneKw = $jsPhoneKw;
+          const lpEmailKw = $jsEmailKw;
+          const lpDropdownMonth = $jsDropdownMonth;
+          const lpDropdownDay = $jsDropdownDay;
+          const lpDropdownYear = $jsDropdownYear;
+          const lpMonthSamples = $jsMonthSamples;
+          const lpNamePolicyErrors = $jsNamePolicyErrors;
+          const lpSmsDelivery = $jsSmsDelivery;
+          const lpWhatsappDelivery = $jsWhatsappDelivery;
+
+          function isShortAscii(kw) {
+            return kw && kw.length <= 3 && /^[a-z0-9]+$/i.test(kw);
+          }
+
+          function escapeRegExp(str) {
+            return String(str).replace(/[.*+?^${'$'}()|[\]\\]/g, '\\$&');
+          }
+
+          function matchesToken(text, kw) {
+            if (!text || !kw) return false;
+            if (text === kw) return true;
+            if (isShortAscii(kw)) {
+              const re = new RegExp('(^|[^a-z0-9])' + escapeRegExp(kw) + '([^a-z0-9]|$)', 'i');
+              return re.test(text);
+            }
+            return text.includes(kw);
+          }
+
+          function hasAnyToken(text, list) {
+            if (!text || !list) return false;
+            for (let i = 0; i < list.length; i++) {
+              if (matchesToken(text, list[i])) return true;
+            }
+            return false;
+          }
+
+          function matchesButtonPhrase(txt, kw) {
+            if (!txt || !kw) return false;
+            if (txt === kw) return true;
+            if (isShortAscii(kw)) {
+              return txt.length <= 16 && matchesToken(txt, kw);
+            }
+            return txt.includes(kw) && txt.length <= kw.length + 14;
+          }
 
           // Track manual user scroll/touch inside the page so automation never fights the user
           if (!window.__sxfbScrollGuardInstalled) {
@@ -109,15 +214,8 @@ object AutomationManager {
           const currentUrl = window.location.href.toLowerCase();
 
           const isAgeStepPage =
-            bodyText.includes('how old are you') ||
-            bodyText.includes('enter your real age') ||
-            bodyText.includes('enter your age') ||
-            bodyText.includes('your real age') ||
-            bodyText.includes('what is your age') ||
-            bodyText.includes('what\'s your age') ||
-            bodyText.includes('কত বছর') ||
-            bodyText.includes('বয়স লিখুন') ||
-            bodyText.includes('বয়স লিখুন');
+            /\bage\b/.test(bodyText) ||
+            hasAnyToken(bodyText, lpAgeStep);
 
           const isOnRegPage =
             currentUrl.includes('/reg') ||
@@ -128,51 +226,24 @@ object AutomationManager {
             isAgeStepPage ||
             bodyText.includes('create a password');
 
-          // Check page indicators for existing account or no account
-          const hasAlreadyExistsMsg =
-            bodyText.includes('already an account') ||
-            bodyText.includes('account already exists') ||
-            bodyText.includes('already associated with an account') ||
-            bodyText.includes('already registered') ||
-            bodyText.includes('another account is using') ||
-            bodyText.includes('ইতিমধ্যে একটি অ্যাকাউন্ট');
+          // Check page indicators for existing account or no account across all supported languages
+          const hasAlreadyExistsMsg = hasAnyToken(bodyText, lpAlreadyExists);
+
+          const hasNonHeaderPasswordInput = Array.from(document.querySelectorAll('input[type="password"]'))
+            .some(p => {
+              const f = p.form;
+              return !f || (!f.querySelector('input[name="email"]') && !f.id.includes('login_form'));
+            });
 
           const hasAccountFoundMsg =
-            bodyText.includes('enter password') ||
-            bodyText.includes('enter your password') ||
-            bodyText.includes('reset your password') ||
-            bodyText.includes('how do you want to receive') ||
-            bodyText.includes('choose your account') ||
-            bodyText.includes('is this your account') ||
-            bodyText.includes('this is my account') ||
-            bodyText.includes('not you?') ||
-            bodyText.includes('send code') ||
-            bodyText.includes('try another way') ||
-            bodyText.includes('log in as') ||
-            bodyText.includes('we found 1 account') ||
-            bodyText.includes('we found an account') ||
-            bodyText.includes('account found') ||
-            bodyText.includes('কোড পাঠান') ||
+            hasAnyToken(bodyText, lpAccountFound) ||
             currentUrl.includes('/recover/') ||
             currentUrl.includes('/select_account/') ||
-            (currentUrl.includes('identify') && !bodyText.includes('find your account') && !bodyText.includes('please enter your email') && !bodyText.includes('please enter your mobile') && document.querySelector('input[type="password"]') !== null) ||
-            (mode === 'find_my_account' && bodyText.includes('পাসওয়ার্ড'));
+            (currentUrl.includes('identify') && !bodyText.includes('find your account') && !bodyText.includes('please enter your email') && !bodyText.includes('please enter your mobile') && hasNonHeaderPasswordInput);
 
           const hasNoAccountMsg =
-            bodyText.includes('no search results') ||
-            bodyText.includes('did not return any results') ||
-            bodyText.includes('try again with other information') ||
-            bodyText.includes('couldn\'t find') ||
-            bodyText.includes('could not find') ||
-            bodyText.includes('no account found') ||
-            bodyText.includes('no account matches') ||
-            bodyText.includes('no accounts match') ||
-            bodyText.includes('we couldn\'t find an account') ||
-            bodyText.includes('not match any account') ||
-            bodyText.includes('কোনো অ্যাকাউন্ট পাওয়া যায়নি') ||
-            bodyText.includes('খুঁজে পাওয়া যায়নি') ||
-            bodyText.includes('কোনো অনুসন্ধান ফলাফল নেই') ||
-            (bodyText.includes('no account') && !bodyText.includes('is this your account'));
+            hasAnyToken(bodyText, lpNoAccount) ||
+            (bodyText.includes('no account') && !hasAnyToken(bodyText, ['is this your account', 'this is my account']));
 
           const returnUrl = configuredStartUrl || (window.location.origin + window.location.pathname + window.location.search);
           if (window.__sxfbLastLoggedUrl === currentUrl && (Date.now() - (window.__sxfbLastLoggedAt || 0)) < 5000) {
@@ -327,12 +398,10 @@ object AutomationManager {
               const txt = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').toLowerCase().trim();
               if (!txt || txt.length < 2) return false;
               const hasDialogCue =
-                txt.includes('ok') || txt.includes('okay') || txt.includes('confirm') ||
-                txt.includes('cancel') || txt.includes('yes') || txt.includes('agree') ||
-                txt.includes('accept') || txt.includes('allow') || txt.includes('try again') ||
-                txt.includes('not now') || txt.includes('got it') || txt.includes('continue') ||
-                txt.includes('setting your birthday') || txt.includes('captcha') ||
-                txt.includes('verification') || txt.includes('ঠিক আছে') || txt.includes('বাতিল');
+                hasAnyToken(txt, lpDialogCues) ||
+                hasAnyToken(txt, lpConfirmKw) ||
+                hasAnyToken(txt, lpNegativeKw) ||
+                hasAnyToken(txt, lpOtpWait);
               return hasDialogCue;
             } catch (e) {
               return true;
@@ -388,19 +457,13 @@ object AutomationManager {
                 const txt = (el.innerText || el.textContent || '').toLowerCase();
                 if (!txt || txt.length > 1600) continue;
                 const hasActionPair =
-                  (txt.includes('ok') && txt.includes('cancel')) ||
-                  (txt.includes('okay') && txt.includes('cancel')) ||
-                  (txt.includes('confirm') && txt.includes('cancel')) ||
-                  (txt.includes('yes') && txt.includes('no')) ||
-                  (txt.includes('agree') && (txt.includes('cancel') || txt.includes('decline'))) ||
+                  (hasAnyToken(txt, lpConfirmKw) && hasAnyToken(txt, lpNegativeKw)) ||
+                  hasAnyToken(txt, lpRetryErrors) ||
+                  hasAnyToken(txt, lpDismissKw) ||
                   txt.includes('setting your birthday') ||
                   txt.includes('confirm your birthday') ||
                   txt.includes('you\'re setting') ||
-                  txt.includes('are you sure') ||
-                  txt.includes('try again') ||
-                  txt.includes('not now') ||
-                  txt.includes('allow all') ||
-                  txt.includes('accept all');
+                  txt.includes('are you sure');
                 if (!hasActionPair) continue;
 
                 if (area <= vpArea * 0.95 && rect.width >= 160 && rect.height >= 70) {
@@ -412,7 +475,10 @@ object AutomationManager {
                     const cr = child.getBoundingClientRect();
                     const ct = (child.innerText || child.textContent || '').toLowerCase();
                     if (cr.width >= 150 && cr.height >= 65 && (cr.width * cr.height) <= vpArea * 0.88 &&
-                        ((ct.includes('ok') && ct.includes('cancel')) || ct.includes('setting your birthday') || ct.includes('confirm') || ct.includes('try again') || ct.includes('not now'))) {
+                        ((hasAnyToken(ct, lpConfirmKw) && hasAnyToken(ct, lpNegativeKw)) ||
+                         ct.includes('setting your birthday') ||
+                         hasAnyToken(ct, lpRetryErrors) ||
+                         hasAnyToken(ct, lpDismissKw))) {
                       addIfValid(child, 300);
                     }
                   }
@@ -428,12 +494,12 @@ object AutomationManager {
                 if (!isElementVisible(node)) return false;
                 if (node.children && node.children.length > 1) return false;
                 const t = getButtonText(node);
-                return t === 'cancel' || t === 'বাতিল' || t === 'decline' || t === 'reject';
+                return t.length <= 24 && hasAnyToken(t, lpNegativeKw);
               }) || allLeaves.find(node => {
                 if (!isElementVisible(node)) return false;
                 if (node.children && node.children.length > 1) return false;
                 const t = getButtonText(node);
-                return t === 'ok' || t === 'okay' || t === 'ঠিক আছে';
+                return t.length <= 24 && hasAnyToken(t, lpConfirmKw);
               });
               if (anchorLeaf) {
                 let container = anchorLeaf.parentElement;
@@ -442,8 +508,7 @@ object AutomationManager {
                   const ct = (container.innerText || container.textContent || '').toLowerCase();
                   const cr = container.getBoundingClientRect ? container.getBoundingClientRect() : { width: 0, height: 0 };
                   if (ct.length > 0 && ct.length <= 900 && cr.height <= (window.innerHeight || 844) * 0.85 &&
-                      ((ct.includes('cancel') || ct.includes('বাতিল')) &&
-                       (ct.includes('ok') || ct.includes('okay') || ct.includes('confirm') || ct.includes('yes') || ct.includes('agree') || ct.includes('accept') || ct.includes('allow') || ct.includes('continue') || ct.includes('ঠিক আছে')) ||
+                      ((hasAnyToken(ct, lpNegativeKw) && hasAnyToken(ct, lpConfirmKw)) ||
                        ct.includes('setting your birthday') ||
                        ct.includes('confirm your birthday'))) {
                     bestCard = container;
@@ -470,40 +535,12 @@ object AutomationManager {
             const dialogs = findActiveDialogs();
             if (dialogs.length === 0) return 'none';
 
-            const appUpsellPatterns = [
-              'open in app', 'open app', 'get the app', 'use the app', 'download the app',
-              'install app', 'install the app', 'turn on notifications', 'enable notifications',
-              'add to home screen', 'save login info', 'save your login info', 'save password',
-              'remember password', 'switch to the app', 'get facebook app', 'use facebook app'
-            ];
-            const retryErrorPatterns = [
-              'something went wrong', 'try again', 'error occurred', 'please try again',
-              'network error', 'connection lost', 'session expired', 'couldn\'t connect',
-              'could not connect', 'unable to load', 'reload page', 'আবার চেষ্টা করুন'
-            ];
-
-            const dismissKeywords = [
-              'not now', 'continue in browser', 'continue on web', 'stay on web',
-              'no thanks', 'maybe later', 'skip', 'later', 'no', 'dismiss',
-              'cancel', 'close', 'এখন নয়', 'পরে', 'না', 'বাতিল'
-            ];
-            const retryKeywords = [
-              'try again', 'retry', 'reload', 'refresh', 'ok', 'continue',
-              'আবার চেষ্টা করুন', 'ঠিক আছে', 'চালিয়ে যান', 'إعادة المحاولة'
-            ];
-            const confirmKeywords = [
-              'ok', 'okay', 'confirm', 'yes', 'i agree', 'agree', 'accept all', 'accept',
-              'allow all', 'allow', 'got it', 'continue', 'next', 'save', 'proceed',
-              'submit', 'done', 'keep going', 'yes, continue', 'use this',
-              'ঠিক আছে', 'হ্যাঁ', 'সম্মত', 'নিশ্চিত', 'চালিয়ে যান', 'পরবর্তী', 'এগিয়ে যান',
-              'ठीक है', 'हाँ', 'सहमत', 'आगे', 'موافق', 'حسناً', 'نعم', 'متابعة', 'التالي',
-              'confirmar', 'aceptar', 'sí', 'd\'accord', 'oui', 'setuju', 'ya', 'lanjut'
-            ];
-            const negativeKeywords = [
-              'cancel', 'no', 'back', 'previous', 'close', 'dismiss', 'decline',
-              'reject', 'deny', 'don\'t allow', 'dont allow', 'never', 'learn more',
-              'বাতিল', 'না', 'পিছনে', 'रद्द करें', 'إلغاء'
-            ];
+            const appUpsellPatterns = lpAppUpsell;
+            const retryErrorPatterns = lpRetryErrors;
+            const dismissKeywords = lpDismissKw;
+            const retryKeywords = lpRetryKw;
+            const confirmKeywords = lpConfirmKw;
+            const negativeKeywords = lpNegativeKw;
 
             const now = Date.now();
             for (const dialog of dialogs) {
@@ -511,12 +548,13 @@ object AutomationManager {
               if (!dialogText) continue;
 
               // Do not auto-dismiss manual verification / OTP / CAPTCHA dialogs blindly or click behind them
-              if (dialogText.includes('captcha') || dialogText.includes('verification code') || dialogText.includes('enter the code') || dialogText.includes('confirmation code')) {
+              const hasOtpInput = Boolean(dialog.querySelector('input[autocomplete="one-time-code"], input[inputmode="numeric"][maxlength="6"], input[inputmode="numeric"][maxlength="5"]'));
+              if (hasOtpInput || hasAnyToken(dialogText, lpOtpWait)) {
                 return 'manual';
               }
 
-              const isUpsell = appUpsellPatterns.some(p => dialogText.includes(p));
-              const isRetryError = retryErrorPatterns.some(p => dialogText.includes(p));
+              const isUpsell = hasAnyToken(dialogText, appUpsellPatterns);
+              const isRetryError = hasAnyToken(dialogText, retryErrorPatterns);
               const preferredKeywords = isUpsell
                 ? dismissKeywords
                 : isRetryError
@@ -533,7 +571,7 @@ object AutomationManager {
                 for (const tn of textNodes) {
                   if (tn.children.length === 0) {
                     const t = (tn.textContent || '').replace(/\s+/g, ' ').toLowerCase().trim();
-                    if (t.length > 0 && t.length <= 24 && preferredKeywords.includes(t)) {
+                    if (t.length > 0 && t.length <= 28 && preferredKeywords.some(kw => matchesButtonPhrase(t, kw))) {
                       rawCandidates.push(tn);
                     }
                   }
@@ -551,7 +589,7 @@ object AutomationManager {
                 const txt = getButtonText(btn);
                 if (!txt || txt.length > 36) continue;
 
-                if (!isUpsell && negativeKeywords.some(nk => txt === nk || (txt.startsWith(nk + ' ') && txt.length < 20))) {
+                if (!isUpsell && negativeKeywords.some(nk => txt === nk || (!isShortAscii(nk) && txt.startsWith(nk + ' ') && txt.length < 22))) {
                   continue;
                 }
 
@@ -559,10 +597,10 @@ object AutomationManager {
                 for (let idx = 0; idx < preferredKeywords.length; idx++) {
                   const kw = preferredKeywords[idx];
                   if (txt === kw) {
-                    score = 120 - Math.min(idx * 2, 30);
+                    score = 120 - Math.min(idx, 30);
                     break;
-                  } else if (txt.includes(kw) && txt.length <= kw.length + 14) {
-                    score = 80 - Math.min(idx * 2, 25);
+                  } else if (matchesButtonPhrase(txt, kw)) {
+                    score = 80 - Math.min(idx, 25);
                     break;
                   }
                 }
@@ -580,6 +618,21 @@ object AutomationManager {
                 if (score > bestScore) {
                   bestScore = score;
                   bestBtn = btn;
+                }
+              }
+
+              // Structural fallback for semantic dialogs in unseen custom ISO locales: pick rightmost non-negative CTA
+              if (!bestBtn && (dialog.getAttribute('role') === 'dialog' || dialog.getAttribute('aria-modal') === 'true' || dialog.tagName === 'DIALOG')) {
+                const modalBtns = rawCandidates.filter(b => {
+                  if (!isElementVisible(b) || b.disabled) return false;
+                  const bt = getButtonText(b);
+                  if (!bt || bt.length > 32) return false;
+                  const lc = parseInt((b.getAttribute && b.getAttribute('data-sxfb-last-click')) || '0', 10);
+                  if (now - lc < 700) return false;
+                  return !negativeKeywords.some(nk => bt === nk || matchesToken(bt, nk));
+                });
+                if (modalBtns.length > 0 && modalBtns.length <= 3) {
+                  bestBtn = modalBtns[modalBtns.length - 1];
                 }
               }
 
@@ -606,6 +659,150 @@ object AutomationManager {
             return 'none';
           }
 
+          function selectSmsDeliveryOptionIfPresent() {
+            if (mode !== 'create_account' && mode !== 'default') return 'none';
+
+            function isSmsOptionText(txt) {
+              const t = (txt || '').replace(/\s+/g, ' ').toLowerCase().trim();
+              if (!t || t.length > 72) return false;
+              return hasAnyToken(t, lpSmsDelivery) && !hasAnyToken(t, lpWhatsappDelivery);
+            }
+
+            function extractOptionHint(el) {
+              let labelTxt = '';
+              try {
+                if (el.id) {
+                  const esc = (window.CSS && CSS.escape) ? CSS.escape(el.id) : el.id;
+                  const lbl = document.querySelector('label[for="' + esc + '"]');
+                  if (lbl) labelTxt += ' ' + (lbl.innerText || lbl.textContent || '');
+                }
+                const wrapLbl = el.closest && el.closest('label');
+                if (wrapLbl) labelTxt += ' ' + (wrapLbl.innerText || wrapLbl.textContent || '');
+                if (el.parentElement && el.parentElement.innerText && el.parentElement.innerText.length < 160) {
+                  labelTxt += ' ' + el.parentElement.innerText;
+                }
+                if (el.parentElement && el.parentElement.parentElement && el.parentElement.parentElement.innerText && el.parentElement.parentElement.innerText.length < 160) {
+                  labelTxt += ' ' + el.parentElement.parentElement.innerText;
+                }
+              } catch (e) {}
+              return ((el.value || '') + ' ' + (el.id || '') + ' ' + (el.getAttribute ? (el.getAttribute('aria-label') || '') : '') + ' ' + labelTxt)
+                .replace(/\s+/g, ' ')
+                .toLowerCase()
+                .trim();
+            }
+
+            // 1. Native <input type="radio"> groups (even if WhatsApp is pre-checked by default)
+            const allRadios = Array.from(document.querySelectorAll('input[type="radio"]')).filter(r => !r.disabled);
+            const smsRadio = allRadios.find(r => {
+              const visible = isElementVisible(r) || (r.closest && r.closest('label') && isElementVisible(r.closest('label'))) || (r.parentElement && isElementVisible(r.parentElement));
+              return visible && isSmsOptionText(extractOptionHint(r));
+            });
+            if (smsRadio) {
+              if (smsRadio.checked) return 'none';
+              const clickTarget = (smsRadio.closest && smsRadio.closest('label')) || smsRadio;
+              const prevAttempts = parseInt((clickTarget.getAttribute && clickTarget.getAttribute('data-sxfb-sms-clicks')) || '0', 10) || 0;
+              if (clickTarget.setAttribute) clickTarget.setAttribute('data-sxfb-sms-clicks', String(prevAttempts + 1));
+              smartScrollIntoView(clickTarget);
+              try {
+                smsRadio.checked = true;
+                smsRadio.dispatchEvent(new Event('input', { bubbles: true }));
+                smsRadio.dispatchEvent(new Event('change', { bubbles: true }));
+              } catch (e) {}
+              clickElementSafely(clickTarget, 50);
+              if (clickTarget !== smsRadio) clickElementSafely(smsRadio, 80);
+              if (prevAttempts >= 1 && clickTarget.getBoundingClientRect && window.innerWidth > 0 && window.innerHeight > 0) {
+                const r = clickTarget.getBoundingClientRect();
+                if (r.width > 0 && r.height > 0) {
+                  const nx = Math.max(0.02, Math.min(0.98, (r.left + r.width / 2) / window.innerWidth));
+                  const ny = Math.max(0.02, Math.min(0.98, (r.top + r.height / 2) / window.innerHeight));
+                  return 'tap:' + nx.toFixed(4) + ',' + ny.toFixed(4);
+                }
+              }
+              return 'selected';
+            }
+
+            // 2. ARIA [role="radio"] options
+            const roleRadios = Array.from(document.querySelectorAll('[role="radio"]')).filter(isElementVisible);
+            const smsRole = roleRadios.find(el => isSmsOptionText(getButtonText(el) + ' ' + extractOptionHint(el)));
+            if (smsRole) {
+              if (smsRole.getAttribute('aria-checked') === 'true') return 'none';
+              const prevAttempts = parseInt(smsRole.getAttribute('data-sxfb-sms-clicks') || '0', 10) || 0;
+              smsRole.setAttribute('data-sxfb-sms-clicks', String(prevAttempts + 1));
+              smartScrollIntoView(smsRole);
+              clickElementSafely(smsRole, 50);
+              if (prevAttempts >= 1 && smsRole.getBoundingClientRect && window.innerWidth > 0 && window.innerHeight > 0) {
+                const r = smsRole.getBoundingClientRect();
+                if (r.width > 0 && r.height > 0) {
+                  const nx = Math.max(0.02, Math.min(0.98, (r.left + r.width / 2) / window.innerWidth));
+                  const ny = Math.max(0.02, Math.min(0.98, (r.top + r.height / 2) / window.innerHeight));
+                  return 'tap:' + nx.toFixed(4) + ',' + ny.toFixed(4);
+                }
+              }
+              return 'selected';
+            }
+
+            // 3. Meta Bloks / .option-title rows ("option-title">Send code via SMS</div>)
+            const explicitOptionTitles = Array.from(document.querySelectorAll('.option-title, [class*="option-title" i]')).filter(isElementVisible);
+            let smsLeaf = explicitOptionTitles.find(n => isSmsOptionText(n.innerText || n.textContent || ''));
+            if (!smsLeaf && hasAnyToken(bodyText, lpWhatsappDelivery)) {
+              const optionNodes = Array.from(document.querySelectorAll('span, div, label, [role="button"], a')).filter(n => {
+                if (!isElementVisible(n)) return false;
+                if (n.children && n.children.length > 2) return false;
+                const t = (n.innerText || n.textContent || '').replace(/\s+/g, ' ').toLowerCase().trim();
+                return isSmsOptionText(t);
+              });
+              optionNodes.sort((a, b) => ((a.innerText || a.textContent || '').length) - ((b.innerText || b.textContent || '').length));
+              smsLeaf = optionNodes[0] || null;
+            }
+
+            if (smsLeaf) {
+              let rowTarget = promoteClickableAncestor(smsLeaf);
+              if (rowTarget === smsLeaf) {
+                let p = smsLeaf.parentElement;
+                for (let d = 0; d < 3 && p && p !== document.body && p !== document.documentElement; d++) {
+                  if (!isElementVisible(p)) break;
+                  const pt = (p.innerText || p.textContent || '').toLowerCase();
+                  const pr = p.getBoundingClientRect ? p.getBoundingClientRect() : { width: 0, height: 0 };
+                  if (hasAnyToken(pt, lpWhatsappDelivery)) break;
+                  if (pr.height <= 130 && pr.width >= 100) rowTarget = p;
+                  p = p.parentElement;
+                }
+              }
+
+              const alreadyConfirmed =
+                rowTarget.getAttribute('data-sxfb-sms-confirmed') === '1' ||
+                rowTarget.getAttribute('aria-checked') === 'true' ||
+                rowTarget.getAttribute('aria-selected') === 'true' ||
+                Boolean(rowTarget.querySelector && rowTarget.querySelector('input[type="radio"]:checked, [aria-checked="true"]'));
+              if (alreadyConfirmed) return 'none';
+
+              const prevAttempts = parseInt((rowTarget.getAttribute && rowTarget.getAttribute('data-sxfb-sms-clicks')) || '0', 10) || 0;
+              if (rowTarget.setAttribute) rowTarget.setAttribute('data-sxfb-sms-clicks', String(prevAttempts + 1));
+              smartScrollIntoView(rowTarget);
+              clickElementSafely(rowTarget, 50);
+              if (prevAttempts >= 1 && rowTarget.getBoundingClientRect && window.innerWidth > 0 && window.innerHeight > 0) {
+                if (rowTarget.setAttribute) rowTarget.setAttribute('data-sxfb-sms-confirmed', '1');
+                const r = rowTarget.getBoundingClientRect();
+                if (r.width > 0 && r.height > 0) {
+                  const nx = Math.max(0.02, Math.min(0.98, (r.left + r.width / 2) / window.innerWidth));
+                  const ny = Math.max(0.02, Math.min(0.98, (r.top + r.height / 2) / window.innerHeight));
+                  return 'tap:' + nx.toFixed(4) + ',' + ny.toFixed(4);
+                }
+              }
+              return 'selected';
+            }
+
+            return 'none';
+          }
+
+          const smsOptionStatus = selectSmsDeliveryOptionIfPresent();
+          if (typeof smsOptionStatus === 'string' && smsOptionStatus.startsWith('tap:')) {
+            return 'SmsOption|' + smsOptionStatus;
+          }
+          if (smsOptionStatus === 'selected') {
+            return 'Action executed';
+          }
+
           const dialogStatus = handleActiveDialogOrPopup();
           if (dialogStatus === 'handled') {
             return 'Dialog handled';
@@ -627,19 +824,17 @@ object AutomationManager {
             if (mode !== 'create_account' && mode !== 'default') return 'none';
 
             function isFemaleLabel(txt) {
-              const t = (txt || '').toLowerCase();
-              return /\bfemale\b/.test(t) || t.includes('মহিলা') || t.includes('নারী') || t.includes('महिला') || t.includes('أنثى');
+              const t = (txt || '').replace(/\s+/g, ' ').toLowerCase().trim();
+              if (!t) return false;
+              return hasAnyToken(t, lpFemaleLabels);
             }
             function isMaleLabel(txt) {
-              const t = (txt || '').toLowerCase();
-              return !isFemaleLabel(t) && (/\bmale\b/.test(t) || t.includes('পুরুষ') || t.includes('पुरुष') || t.includes('ذكر'));
+              const t = (txt || '').replace(/\s+/g, ' ').toLowerCase().trim();
+              if (!t || isFemaleLabel(t)) return false;
+              return hasAnyToken(t, lpMaleLabels);
             }
             function isGenderScreen() {
-              return bodyText.includes('what\'s your gender') ||
-                bodyText.includes('choose a gender') ||
-                bodyText.includes('your gender') ||
-                bodyText.includes('লিঙ্গ নির্বাচন') ||
-                bodyText.includes('আপনার লিঙ্গ');
+              return hasAnyToken(bodyText, lpGenderScreen);
             }
 
             // Helper to extract readable hint for a radio input or row
@@ -687,9 +882,12 @@ object AutomationManager {
                 if (group.some(r => r.checked)) return;
                 const standardPool = group.filter(r => {
                   const h = radioHint(r);
-                  return (isFemaleLabel(h) || isMaleLabel(h)) && !h.includes('custom') && !h.includes('more option');
+                  return (isFemaleLabel(h) || isMaleLabel(h)) && !hasAnyToken(h, lpGenderSkipCustom);
                 });
-                const pool = standardPool.length > 0 ? standardPool : group;
+                const fallbackPool = group.filter(r => !hasAnyToken(radioHint(r), lpGenderSkipCustom));
+                const pool = standardPool.length > 0
+                  ? standardPool
+                  : (fallbackPool.length >= 2 ? fallbackPool.slice(0, 2) : group.slice(0, Math.min(2, group.length)));
                 const chosen = pool[Math.floor(Math.random() * pool.length)];
                 if (chosen) {
                   const clickTarget = (chosen.closest && chosen.closest('label')) || chosen;
@@ -732,6 +930,12 @@ object AutomationManager {
                 const pool = [];
                 if (femaleOpts.length > 0) pool.push(femaleOpts[0]);
                 if (maleOpts.length > 0) pool.push(maleOpts[0]);
+                if (pool.length === 0) {
+                  roleRadios
+                    .filter(el => !hasAnyToken(getButtonText(el), lpGenderSkipCustom))
+                    .slice(0, 2)
+                    .forEach(el => pool.push(el));
+                }
                 if (pool.length > 0) {
                   if (typeof window.__sxfbGenderChoiceIdx !== 'number' || window.__sxfbGenderChoiceIdx >= pool.length) {
                     window.__sxfbGenderChoiceIdx = Math.floor(Math.random() * pool.length);
@@ -754,15 +958,14 @@ object AutomationManager {
                 }
               }
 
-              // Fallback: plain clickable Bloks rows/labels with exact "Female" / "Male" text (no role="radio")
-              // Guard: only treat as radio screen if BOTH Female and Male non-combobox rows are visible together
+              // Fallback: plain clickable Bloks rows/labels matching Female / Male across all supported languages
               if (!window.__sxfbGenderTapDone && !document.querySelector('[role="combobox"]')) {
                 const textLeaves = Array.from(document.querySelectorAll('span, div, label, button, [role="button"]')).filter(node => {
                   if (!isElementVisible(node)) return false;
                   if (node.children && node.children.length > 1) return false;
                   if (node.closest && node.closest('[role="combobox"], [aria-haspopup="listbox"], [role="listbox"]')) return false;
                   const t = (node.innerText || node.textContent || '').replace(/\s+/g, ' ').toLowerCase().trim();
-                  return t === 'female' || t === 'male' || t === 'মহিলা' || t === 'পুরুষ';
+                  return t.length > 0 && t.length <= 24 && (isFemaleLabel(t) || isMaleLabel(t));
                 });
                 const femaleRow = textLeaves.find(n => isFemaleLabel(n.innerText || n.textContent));
                 const maleRow = textLeaves.find(n => isMaleLabel(n.innerText || n.textContent));
@@ -1158,12 +1361,12 @@ object AutomationManager {
             }
 
             if (chosenValue === null) {
-              // Pick a valid non-placeholder option (safe fallback for day/month selects)
+              // Pick a valid non-placeholder option (safe fallback for day/month selects in all languages)
               const hint = getFieldHintText(selectEl);
-              if (hint.includes('month') || hint.includes('day') || hint.includes('year')) {
+              if (hasAnyToken(hint, lpDropdownMonth) || hasAnyToken(hint, lpDropdownDay) || hasAnyToken(hint, lpDropdownYear)) {
                 const validOpts = Array.from(selectEl.options).filter(o => !o.disabled && String(o.value || '').trim() !== '');
                 if (validOpts.length > 0) {
-                  const pick = hint.includes('year')
+                  const pick = hasAnyToken(hint, lpDropdownYear)
                     ? validOpts.find(o => {
                         const y = parseInt(o.value || o.text, 10);
                         return !isNaN(y) && y >= currentYear - 50 && y <= currentYear - 25;
@@ -1186,13 +1389,15 @@ object AutomationManager {
           function selectGenderOption(selectEl) {
             if (!selectEl || !selectEl.options || selectEl.options.length === 0) return false;
             const validOpts = Array.from(selectEl.options).filter(o => !o.disabled && String(o.value || '').trim() !== '');
-            const pick = validOpts.find(o => {
-              const t = String(o.text || o.value || '').toLowerCase().trim();
-              return t === 'female' || t === 'male' || t === 'মহিলা' || t === 'পুরুষ';
-            }) || validOpts.find(o => {
-              const t = String(o.text || '').toLowerCase();
-              return !t.includes('select') && !t.includes('custom');
+            const femaleOpt = validOpts.find(o => hasAnyToken((o.text || o.value || '').toLowerCase().trim(), lpFemaleLabels));
+            const maleOpt = validOpts.find(o => {
+              const t = (o.text || o.value || '').toLowerCase().trim();
+              return !hasAnyToken(t, lpFemaleLabels) && hasAnyToken(t, lpMaleLabels);
             });
+            const stdPool = [femaleOpt, maleOpt].filter(Boolean);
+            const pick = stdPool.length > 0
+              ? stdPool[Math.floor(Math.random() * stdPool.length)]
+              : validOpts.find(o => !hasAnyToken((o.text || '').toLowerCase(), lpGenderSkipCustom));
             if (pick) {
               setNativeValue(selectEl, pick.value);
               selectEl.dispatchEvent(new Event('input', { bubbles: true }));
@@ -1213,20 +1418,20 @@ object AutomationManager {
           function classifyCustomDropdown(el) {
             const rawTxt = getDropdownText(el);
             const hint = (getFieldHintText(el) + ' ' + rawTxt).toLowerCase();
-            if (hint.includes('select your gender') || hint.includes('gender') || hint.includes('লিঙ্গ')) return 'gender';
-            if (rawTxt === 'month' || hint.includes('birth month') || hint.includes('month') || hint.includes('মাস')) return 'month';
-            if (rawTxt === 'day' || hint.includes('birth day') || hint.includes('day') || hint.includes('দিন')) return 'day';
-            if (rawTxt === 'year' || hint.includes('birth year') || hint.includes('year') || hint.includes('বছর')) return 'year';
+            if (hasAnyToken(hint, lpGenderScreen)) return 'gender';
+            if (hasAnyToken(rawTxt, lpDropdownMonth) || hasAnyToken(hint, lpDropdownMonth)) return 'month';
+            if (hasAnyToken(rawTxt, lpDropdownDay) || hasAnyToken(hint, lpDropdownDay)) return 'day';
+            if (hasAnyToken(rawTxt, lpDropdownYear) || hasAnyToken(hint, lpDropdownYear)) return 'year';
             return 'unknown';
           }
 
           function isCustomDropdownUnselected(el, kind) {
             const txt = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').toLowerCase().trim();
             if (!txt) return true;
-            if (kind === 'month') return txt === 'month' || txt === 'mm' || txt.includes('select month') || txt === 'মাস';
-            if (kind === 'day') return txt === 'day' || txt === 'dd' || txt.includes('select day') || txt === 'দিন';
-            if (kind === 'year') return txt === 'year' || txt === 'yyyy' || txt.includes('select year') || txt === 'বছর';
-            if (kind === 'gender') return txt === 'gender' || txt.includes('select your gender') || txt.includes('select gender') || txt === 'লিঙ্গ';
+            if (kind === 'month') return hasAnyToken(txt, lpDropdownMonth);
+            if (kind === 'day') return hasAnyToken(txt, lpDropdownDay);
+            if (kind === 'year') return hasAnyToken(txt, lpDropdownYear);
+            if (kind === 'gender') return hasAnyToken(txt, lpGenderScreen) || hasAnyToken(txt, lpGenderSkipCustom);
             return false;
           }
 
@@ -1248,21 +1453,27 @@ object AutomationManager {
 
             let kind = window.__sxfbPendingDropdownKind || '';
             const optTexts = options.map(o => (o.innerText || o.textContent || '').replace(/\s+/g, ' ').toLowerCase().trim());
+            const isGenderOpt = t => hasAnyToken(t, lpFemaleLabels) || hasAnyToken(t, lpMaleLabels);
             if (!kind) {
-              if (optTexts.some(t => t === 'female' || t === 'male')) kind = 'gender';
-              else if (optTexts.some(t => MONTH_NAMES.includes(t) || MONTH_SHORT.includes(t))) kind = 'month';
+              if (optTexts.some(isGenderOpt)) kind = 'gender';
+              else if (optTexts.some(t => MONTH_NAMES.includes(t) || MONTH_SHORT.includes(t) || lpMonthSamples.includes(t))) kind = 'month';
               else if (optTexts.some(t => /^(19|20)\d{2}$/.test(t))) kind = 'year';
               else if (optTexts.some(t => /^([1-9]|[12]\d|3[01])$/.test(t))) kind = 'day';
+              else if (options.length === 12) kind = 'month';
             }
 
             let targetOpt = null;
             if (kind === 'gender') {
               const genderMatches = options.filter(o => {
                 const t = (o.innerText || o.textContent || '').replace(/\s+/g, ' ').toLowerCase().trim();
-                return /^(female|male|মহিলা|পুরুষ)(\b|$)/.test(t);
+                return (hasAnyToken(t, lpFemaleLabels) || hasAnyToken(t, lpMaleLabels)) && !hasAnyToken(t, lpGenderSkipCustom);
               });
               if (genderMatches.length > 0) {
                 targetOpt = genderMatches[Math.floor(Math.random() * genderMatches.length)];
+              } else {
+                const fallbackGender = options.filter(o => !hasAnyToken((o.innerText || o.textContent || '').toLowerCase(), lpGenderSkipCustom));
+                const pool = fallbackGender.length > 0 ? fallbackGender.slice(0, 2) : options.slice(0, Math.min(2, options.length));
+                if (pool.length > 0) targetOpt = pool[Math.floor(Math.random() * pool.length)];
               }
             } else if (kind === 'month') {
               const idx = Math.floor(Math.random() * 12);
@@ -1271,10 +1482,10 @@ object AutomationManager {
               targetOpt = options.find(o => {
                 const t = (o.innerText || o.textContent || '').toLowerCase().trim();
                 return t === wantFull || t === wantShort || t === String(idx + 1);
-              }) || options.find(o => MONTH_NAMES.includes((o.innerText || o.textContent || '').toLowerCase().trim()));
+              }) || options[idx % options.length] || options.find(o => lpMonthSamples.includes((o.innerText || o.textContent || '').toLowerCase().trim()));
             } else if (kind === 'day') {
               const wantDay = String(1 + Math.floor(Math.random() * 28));
-              targetOpt = options.find(o => (o.innerText || o.textContent || '').trim() === wantDay) || options[0];
+              targetOpt = options.find(o => (o.innerText || o.textContent || '').trim() === wantDay) || options[Math.floor(Math.random() * Math.min(28, options.length))];
             } else if (kind === 'year') {
               const cy = new Date().getFullYear();
               const wantYear = cy - (30 + Math.floor(Math.random() * 16));
@@ -1338,47 +1549,30 @@ object AutomationManager {
             const type = (input.type || '').toLowerCase();
             const name = (input.name || '').toLowerCase();
             const id = (input.id || '').toLowerCase();
-            const placeholder = (input.placeholder || '').toLowerCase();
             const aria = (input.getAttribute('aria-label') || '').toLowerCase();
             const inputMode = (input.getAttribute('inputmode') || '').toLowerCase();
             const combined = getFieldHintText(input);
 
             const isFirstNameBox = name === 'firstname' || name === 'fname' || name === 'fn' || name === 'first_name' ||
-              combined.includes('first name') || combined.includes('firstname') || combined.includes('given-name') ||
-              combined.includes('given name') || combined.includes('fname') || combined.includes('f_name') ||
-              placeholder.includes('প্রথম') || placeholder.includes('पहला') || placeholder.includes('الاسم الأول') ||
-              aria.includes('first') || combined.includes('nombre') || combined.includes('prénom') ||
-              combined.includes('vorname') || combined.includes('nama depan');
+              aria.includes('first') || hasAnyToken(combined, lpFirstNameKw);
 
             const isLastNameBox = name === 'lastname' || name === 'lname' || name === 'ln' || name === 'last_name' ||
-              name === 'surname' || combined.includes('last name') || combined.includes('lastname') ||
-              combined.includes('family-name') || combined.includes('family name') || combined.includes('surname') ||
-              combined.includes('lname') || combined.includes('l_name') || placeholder.includes('পদবি') ||
-              placeholder.includes('শেষ') || placeholder.includes('উপাখ্য়া') || placeholder.includes('उपनाम') ||
-              placeholder.includes('اسم العائلة') || placeholder.includes('اسم الشهرة') || aria.includes('last') ||
-              combined.includes('apellido') || combined.includes('nom de famille') || combined.includes('nachname') ||
-              combined.includes('nama belakang');
+              name === 'surname' || aria.includes('last') || hasAnyToken(combined, lpLastNameKw);
 
             const isAgeHint = name.includes('age') || id.includes('age') ||
               name.includes('birthday') || id.includes('birthday') ||
               name === 'birthday_day' || name === 'birthday_month' || name === 'birthday_year' ||
-              combined.includes('birthday') || combined.includes('birth year') || combined.includes('birth date') ||
-              combined.includes('how old') || combined.includes('your age') ||
-              combined.includes('real age') || combined.includes('enter your age') ||
               /\bage\b/.test(combined) ||
-              combined.includes('বয়স') || combined.includes('বয়স') ||
-              combined.includes('उम्र') || combined.includes('आयु') ||
-              combined.includes('العمر') || combined.includes('umur') ||
-              combined.includes('edad') || combined.includes('âge') ||
-              (input.tagName === 'SELECT' && (combined.includes('day') || combined.includes('month') || combined.includes('year')));
+              hasAnyToken(combined, lpAgeStep) ||
+              (input.tagName === 'SELECT' && (hasAnyToken(combined, lpDropdownDay) || hasAnyToken(combined, lpDropdownMonth) || hasAnyToken(combined, lpDropdownYear)));
 
             const isPhoneHint = name.includes('phone') || name.includes('mobile') || name === 'reg_email__' ||
-              combined.includes('phone') || combined.includes('mobile') || combined.includes('whatsapp');
+              hasAnyToken(combined, lpPhoneKw);
 
             const isPasswordField = type === 'password' || name.includes('pass') || name.includes('pwd') ||
-              combined.includes('password') || combined.includes('পাসওয়ার্ড');
+              hasAnyToken(combined, lpPasswordKw);
 
-            const isEmailField = type === 'email' || (combined.includes('email') && !isPhoneHint && type !== 'tel');
+            const isEmailField = type === 'email' || (!isPhoneHint && type !== 'tel' && hasAnyToken(combined, lpEmailKw));
 
             const isGenericNameField = !isFirstNameBox && !isLastNameBox &&
               combined.includes('name') && !combined.includes('username') && !combined.includes('user name') && !combined.includes('user_name');
@@ -1397,7 +1591,7 @@ object AutomationManager {
             }
             if (isPasswordField) return 'password';
             const isPhoneField = type === 'tel' || isPhoneHint ||
-              (mode === 'find_my_account' && (type === 'text' || type === 'number' || combined.includes('email') || combined.includes('identify')));
+              (mode === 'find_my_account' && (type === 'text' || type === 'number' || hasAnyToken(combined, lpEmailKw) || combined.includes('identify')));
             if (isPhoneField || type === 'number') return 'phone';
             if (isEmailField) return 'email';
             if (isGenericNameField) return 'full_name';
@@ -1426,10 +1620,7 @@ object AutomationManager {
           const typingQueue = [];
 
           // If Desktop registration rejected the generated name with the red name-policy error, retry once with a fresh everyday name
-          const hasNamePolicyError =
-            bodyText.includes('we require everyone to use the name') ||
-            bodyText.includes('name policies') ||
-            bodyText.includes('enter your real name');
+          const hasNamePolicyError = hasAnyToken(bodyText, lpNamePolicyErrors);
           if (mode === 'create_account' && hasNamePolicyError && !window.__sxfbNameRetried) {
             const fnEl = inputs.find(inp => isElementVisible(inp) && classifyField(inp) === 'first_name' && (inp.getAttribute('aria-invalid') === 'true' || Boolean(inp.value)));
             const lnEl = inputs.find(inp => isElementVisible(inp) && classifyField(inp) === 'last_name' && (inp.getAttribute('aria-invalid') === 'true' || Boolean(inp.value)));
@@ -1447,7 +1638,7 @@ object AutomationManager {
             if (!isElementVisible(input)) return;
 
             const hintForSelect = input.tagName === 'SELECT' ? getFieldHintText(input) : '';
-            if (input.tagName === 'SELECT' && (hintForSelect.includes('gender') || hintForSelect.includes('লিঙ্গ'))) {
+            if (input.tagName === 'SELECT' && hasAnyToken(hintForSelect, lpGenderScreen)) {
               const curVal = String(input.value || '').trim();
               if (!curVal) {
                 if (selectGenderOption(input)) filledAny = true;
@@ -1507,12 +1698,12 @@ object AutomationManager {
               if (mode === 'find_my_account' && input.form && input.form.querySelector('input[type="password"]')) {
                 return;
               }
-              // On Mobile Create Account email screen, prefer switching to "Sign up with mobile number" if we have a phone number
+              // On Mobile Create Account email screen, prefer switching to "Sign up with mobile number" across all languages
               const switchToMobileCta = mode === 'create_account' && numberToFill && !numberToFill.includes('@')
                 ? Array.from(document.querySelectorAll('button, a, [role="button"], span, div')).find(node => {
                     if (!isElementVisible(node)) return false;
                     const t = getButtonText(node);
-                    return t === 'sign up with mobile number' || t === 'use mobile number' || t === 'use phone number' || t === 'মোবাইল নম্বর ব্যবহার করুন';
+                    return t.length <= 48 && lpSwitchMobileCta.some(kw => matchesButtonPhrase(t, kw));
                   })
                 : null;
               if (switchToMobileCta) {
@@ -1541,17 +1732,7 @@ object AutomationManager {
           });
 
           // 2. Smart inline validation/error recovery before clicking Next/Submit
-          if (mode === 'create_account' && typingQueue.length === 0 && !filledAny && (
-            bodyText.includes('too young') ||
-            bodyText.includes('valid age') ||
-            bodyText.includes('real age') ||
-            bodyText.includes('enter your real age') ||
-            bodyText.includes('enter your age') ||
-            bodyText.includes('real birthday') ||
-            bodyText.includes('wrong age') ||
-            bodyText.includes('বয়স') ||
-            bodyText.includes('বয়স')
-          )) {
+          if (mode === 'create_account' && typingQueue.length === 0 && !filledAny && hasAnyToken(bodyText, lpAgeStep)) {
             const ageInput = inputs.find(inp => !skipTypes.has((inp.type || '').toLowerCase()) && !inp.disabled && !inp.readOnly && isElementVisible(inp) && classifyField(inp) === 'age');
             const alreadyTriedVal = ageInput && ageInput.getAttribute ? ageInput.getAttribute('data-sxfb-age-tried') : null;
             if (ageInput && ageInput.tagName !== 'SELECT' && (!alreadyTriedVal || alreadyTriedVal !== String(ageInput.value || ''))) {
@@ -1626,38 +1807,31 @@ object AutomationManager {
             return filledAny ? 'Action executed' : 'Waiting for fields';
           }
 
-          // 3. Precision scored Button Selector (supports semantic buttons AND Meta WebLite non-button CTAs)
-          const excludedKeywords = [
-            'cancel', 'back', 'previous', 'close', 'dismiss', 'not now', 'skip',
-            'help', 'learn more', 'privacy', 'terms', 'cookie', 'forgot', 'forgotten',
-            'switch account', 'change', 'edit', 'show password', 'hide password',
-            'clear', 'remove', 'delete', 'menu', 'language', 'log out', 'logout',
-            'use date of birth', 'use email', 'already have a profile', 'already have an account',
-            'বাতিল', 'পিছনে', 'সাহায্য', 'ভুলে গেছেন'
-          ];
+          // 3. Precision scored Button Selector (supports semantic buttons AND Meta WebLite non-button CTAs across all 30 languages)
+          const excludedKeywords = lpExcludedActions.slice();
           if (mode === 'create_account') {
-            excludedKeywords.push('log in', 'login', 'sign in', 'find your account', 'find my account');
+            lpCreateExcludeExtra.forEach(k => excludedKeywords.push(k));
           } else if (mode === 'find_my_account') {
-            excludedKeywords.push('log in', 'login', 'sign in', 'create new account', 'create account', 'sign up');
+            lpFindExcludeExtra.forEach(k => excludedKeywords.push(k));
           }
 
           const modePrimaryKeywords = mode === 'find_my_account'
-            ? ['search', 'find my account', 'find account', 'find your account', 'did_submit', 'continue', 'next', 'ok', 'okay', 'confirm', 'yes', 'try again', 'retry', 'submit', 'allow all', 'accept all', 'got it', 'খুঁজুন', 'অনুসন্ধান', 'ঠিক আছে', 'আবার চেষ্টা করুন', 'بحث', 'بحث عن حسابك', 'खोजें']
+            ? lpFindPrimaryKw
             : mode === 'create_account'
-              ? ['next', 'continue', 'sign up', 'submit', 'create account', 'create new account', 'register', 'ok', 'okay', 'confirm', 'yes', 'i agree', 'agree', 'accept all', 'accept', 'allow all', 'allow', 'got it', 'get started', 'save', 'proceed', 'try again', 'retry', 'done', 'create', 'use mobile number', 'use phone number', 'নিবন্ধন', 'পরবর্তী', 'এগিয়ে যান', 'চালিয়ে যান', 'ঠিক আছে', 'সম্মত', 'হ্যাঁ', 'إنشاء', 'تسجيل', 'التالي', 'متابعة', 'موافق', 'حسناً']
-              : ['submit', 'continue', 'next', 'ok', 'okay', 'confirm', 'yes', 'search', 'sign up', 'register', 'log in', 'login', 'get started', 'i agree', 'agree', 'accept all', 'accept', 'allow all', 'allow', 'got it', 'save', 'proceed', 'try again', 'retry', 'done', 'পরবর্তী', 'অনুসন্ধান', 'খুঁজুন', 'এগিয়ে যান', 'চালিয়ে যান', 'ঠিক আছে'];
+              ? lpCreatePrimaryKw
+              : lpFindPrimaryKw.concat(lpCreatePrimaryKw).concat(['log in', 'login']);
 
           function findBestActionButton() {
             const candidateSet = new Set(Array.from(document.querySelectorAll(
               'button, input[type="submit"], input[type="button"], [role="button"], a[role="button"], [tabindex="0"], [onclick]'
             )));
 
-            // Meta WebLite fallback: also check visible leaf div/span/a elements with exact primary CTA text
+            // Meta WebLite fallback: also check visible leaf div/span/a elements with primary CTA text
             const extraLeaves = document.querySelectorAll('div, span, a');
             for (const leaf of extraLeaves) {
               if (leaf.children && leaf.children.length > 0) continue;
               const t = getButtonText(leaf);
-              if (t && t.length <= 24 && modePrimaryKeywords.includes(t)) {
+              if (t && t.length <= 28 && modePrimaryKeywords.some(kw => t === kw || (!isShortAscii(kw) && t.includes(kw) && t.length <= kw.length + 8))) {
                 candidateSet.add(promoteClickableAncestor(leaf));
               }
             }
@@ -1683,7 +1857,7 @@ object AutomationManager {
 
               // Skip cancel/back/forgot/etc. unless explicitly type="submit"
               const isSubmitType = (tag === 'button' && type === 'submit') || (tag === 'input' && type === 'submit') || nameAttr === 'did_submit' || idAttr === 'did_submit';
-              const isExcluded = excludedKeywords.some(k => text === k || (text.includes(k) && !isSubmitType));
+              const isExcluded = excludedKeywords.some(k => text === k || (!isSubmitType && matchesToken(text, k)));
               if (isExcluded) continue;
 
               let score = 0;
@@ -1713,11 +1887,11 @@ object AutomationManager {
               for (let idx = 0; idx < modePrimaryKeywords.length; idx++) {
                 const kw = modePrimaryKeywords[idx];
                 if (text === kw || nameAttr === kw || idAttr === kw) {
-                  score += 50 - Math.min(idx * 2, 20);
+                  score += 50 - Math.min(Math.floor(idx / 6), 18);
                   matchedKeyword = true;
                   break;
-                } else if (text.includes(kw) && text.length < 30) {
-                  score += 30 - Math.min(idx, 12);
+                } else if (matchesButtonPhrase(text, kw) && text.length < 32) {
+                  score += 30 - Math.min(Math.floor(idx / 10), 12);
                   matchedKeyword = true;
                   break;
                 }
@@ -1814,6 +1988,7 @@ object AutomationManager {
         resStr.startsWith("Dialog handled|tap:") ||
         resStr.startsWith("Dropdown|tap:") ||
         resStr.startsWith("Gender|tap:") ||
+        resStr.startsWith("SmsOption|tap:") ||
         resStr.startsWith("Action|tap:")
       ) {
         val tapPayload = resStr.substringAfter("|tap:")

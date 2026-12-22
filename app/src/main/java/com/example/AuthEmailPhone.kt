@@ -33,10 +33,54 @@ import kotlinx.coroutines.tasks.await
 internal fun sanitizeAuthError(raw: String?, fallback: String = "Authentication failed. Please try again."): String {
   val text = raw?.trim().orEmpty()
   if (text.isEmpty()) return fallback
-  return text
-    .replace(Regex("(?i)firebase\\s*auth|firebase|firestore|identity\\s*platform"), "server")
-    .trim()
-    .ifEmpty { fallback }
+  val lower = text.lowercase()
+  return when {
+    lower.contains("supplied auth credential is incorrect") ||
+      lower.contains("invalid_login_credentials") ||
+      lower.contains("wrong password") ||
+      lower.contains("password is invalid") ||
+      lower.contains("no user record") ->
+      "Incorrect email or password. Please check your details, tap Forgot Password, or use Continue with Google."
+    lower.contains("email address is already in use") ->
+      "An account with this email already exists. Please Sign In or use Continue with Google."
+    lower.contains("too many unsuccessful login") || lower.contains("too many requests") || lower.contains("blocked all requests") ->
+      "Too many attempts. Please wait a moment and try again."
+    lower.contains("network error") || lower.contains("timed out") ->
+      "Network error. Please check your internet connection and try again."
+    lower.contains("user has been disabled") ->
+      "This account has been disabled."
+    else -> text
+      .replace(Regex("(?i)firebase\\s*auth|firebase|firestore|identity\\s*platform"), "server")
+      .trim()
+      .ifEmpty { fallback }
+  }
+}
+
+internal fun formatAuthException(
+  error: Throwable,
+  fallback: String = "Authentication failed. Please try again."
+): String {
+  val firebaseAuthError = generateSequence(error) { it.cause }
+    .filterIsInstance<com.google.firebase.auth.FirebaseAuthException>()
+    .firstOrNull()
+  val mappedByCode = when (firebaseAuthError?.errorCode) {
+    "ERROR_INVALID_CREDENTIAL",
+    "ERROR_WRONG_PASSWORD",
+    "ERROR_USER_NOT_FOUND" ->
+      "Incorrect email or password. Please check your details, tap Forgot Password, or use Continue with Google."
+    "ERROR_INVALID_EMAIL" ->
+      "Please enter a valid email address."
+    "ERROR_EMAIL_ALREADY_IN_USE" ->
+      "An account with this email already exists. Please Sign In or use Continue with Google."
+    "ERROR_WEAK_PASSWORD" ->
+      "Password is too weak. Please use at least 6 characters."
+    "ERROR_USER_DISABLED" ->
+      "This account has been disabled."
+    "ERROR_TOO_MANY_REQUESTS" ->
+      "Too many attempts. Please wait a moment and try again."
+    else -> null
+  }
+  return mappedByCode ?: sanitizeAuthError(error.localizedMessage ?: error.message, fallback)
 }
 
 @Composable
@@ -144,7 +188,7 @@ internal fun EmailAuthSection(
               } catch (e: CancellationException) {
                 throw e
               } catch (e: Exception) {
-                onError(sanitizeAuthError(e.localizedMessage, "Could not send reset email."))
+                onError(formatAuthException(e, "Could not send reset email."))
               } finally {
                 onBusyChange(false)
               }
@@ -198,7 +242,7 @@ internal fun EmailAuthSection(
             throw e
           } catch (e: Exception) {
             onBusyChange(false)
-            onError(sanitizeAuthError(e.localizedMessage))
+            onError(formatAuthException(e))
           }
         }
       },

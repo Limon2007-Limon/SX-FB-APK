@@ -141,6 +141,10 @@ class AppFeaturesRobolectricTest {
     assertFalse(cleaned.contains("firebase", ignoreCase = true))
     assertFalse(cleaned.contains("firestore", ignoreCase = true))
     assertFalse(cleaned.contains("identity platform", ignoreCase = true))
+
+    val invalidCred = sanitizeAuthError("The supplied auth credential is incorrect, malformed or has expired.")
+    assertTrue(invalidCred.contains("Incorrect email or password"))
+    assertTrue(invalidCred.contains("Continue with Google"))
   }
 
   @Test
@@ -278,9 +282,10 @@ class AppFeaturesRobolectricTest {
     }
     composeTestRule.waitForIdle()
 
-    // Expand manual Window Language panel
-    composeTestRule.onNodeWithTag("manual_window_lang_button").performScrollTo().performClick()
+    // Switch to Windows sub-tab; Manual Window Language (#1..#10) is ready
+    composeTestRule.onNodeWithTag("settings_subtab_windows").performClick()
     composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("manual_window_lang_button").performScrollTo().assertIsDisplayed()
 
     // Window numbers #1..#10 are visible
     composeTestRule.onNodeWithTag("manual_window_select_1").performScrollTo().assertIsDisplayed()
@@ -357,18 +362,24 @@ class AppFeaturesRobolectricTest {
     composeTestRule.onNodeWithText("User-Agent", substring = true, ignoreCase = true).assertDoesNotExist()
     composeTestRule.onNodeWithTag("user_agent_iphone_button").assertDoesNotExist()
 
-    // Single Windows/Android Mobile toggle switches to Windows (DESKTOP)
-    composeTestRule.onNodeWithTag("desktop_mode_button").performClick()
+    // Windows sub-tab: Windows/Android Mobile toggle + LANG randomizer
+    composeTestRule.onNodeWithTag("settings_subtab_windows").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("desktop_mode_button").performScrollTo().performClick()
     assertEquals(UserAgentMode.DESKTOP, selectedUa)
 
-    // LANG button randomizes language across all 10 windows
     composeTestRule.onNodeWithTag("language_random_button").performScrollTo().performClick()
     composeTestRule.waitForIdle()
     assertTrue(randomizedLang)
     composeTestRule.onNodeWithText("All 10 windows switched to বাংলা (BN)").performScrollTo().assertIsDisplayed()
 
-    // Numbers list toggle + save + clear
-    composeTestRule.onNodeWithTag("numbers_settings_button").performScrollTo().performClick()
+    // Proxy sub-tab
+    composeTestRule.onNodeWithTag("settings_subtab_proxy").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("proxy_host_input").performScrollTo().assertIsDisplayed()
+
+    // Numbers tab: input, import, save, clear
+    composeTestRule.onNodeWithTag("settings_tab_numbers").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("numbers_input").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("import_numbers_file_button").performScrollTo().assertIsDisplayed()
@@ -377,20 +388,15 @@ class AppFeaturesRobolectricTest {
     composeTestRule.onNodeWithTag("clear_numbers_button").performScrollTo().performClick()
     assertTrue(clearedNumbers)
 
-    // Proxy panel toggle
-    composeTestRule.onNodeWithTag("proxy_settings_button").performScrollTo().performClick()
+    // Account tab: Custom URL + Admin Control + Sign Out
+    composeTestRule.onNodeWithTag("settings_tab_account").performClick()
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("proxy_host_input").performScrollTo().assertIsDisplayed()
-
-    // Custom URL button
     composeTestRule.onNodeWithTag("load_custom_url_button").performScrollTo().performClick()
     assertEquals("https://m.facebook.com/reg/", loadedUrl)
 
-    // Admin Control button visible for admin
     composeTestRule.onNodeWithTag("open_admin_control_button").performScrollTo().performClick()
     assertTrue(openedAdmin)
 
-    // Sign Out button
     composeTestRule.onNodeWithTag("sign_out_button").performScrollTo().performClick()
     assertTrue(signedOut)
 
@@ -428,9 +434,12 @@ class AppFeaturesRobolectricTest {
     }
     composeTestRule.waitForIdle()
 
+    composeTestRule.onNodeWithTag("settings_tab_numbers").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("settings_subtab_proxy").assertDoesNotExist()
+
+    composeTestRule.onNodeWithTag("settings_tab_account").performClick()
+    composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("open_admin_control_button").assertDoesNotExist()
-    composeTestRule.onNodeWithTag("numbers_settings_button").assertDoesNotExist()
-    composeTestRule.onNodeWithTag("proxy_settings_button").assertDoesNotExist()
     composeTestRule.onNodeWithTag("load_custom_url_button").assertDoesNotExist()
     composeTestRule.onNodeWithTag("sign_out_button").performScrollTo().assertIsDisplayed()
   }
@@ -500,7 +509,11 @@ class AppFeaturesRobolectricTest {
     }
     composeTestRule.waitForIdle()
 
-    // Mode button opens Select Mode dialog
+    // Mode cards start visible; clicking the header pill toggles collapse and expand cleanly
+    composeTestRule.onNodeWithTag("select_mode_panel").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("select_automation_mode_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("select_mode_panel").assertDoesNotExist()
     composeTestRule.onNodeWithTag("select_automation_mode_button").performScrollTo().performClick()
     composeTestRule.waitForIdle()
 
@@ -510,7 +523,11 @@ class AppFeaturesRobolectricTest {
     composeTestRule.waitForIdle()
     assertEquals(AutomationMode.CREATE_ACCOUNT, selectedMode)
 
-    // Result files button in settings
+    // Switch to Results tab
+    composeTestRule.onNodeWithTag("settings_tab_results").performClick()
+    composeTestRule.waitForIdle()
+
+    // Result files button in Results tab
     composeTestRule.onNodeWithTag("find_account_results_button").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("download_accounts_found_button").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("download_no_accounts_button").performScrollTo().assertIsDisplayed()
@@ -674,8 +691,8 @@ class AppFeaturesRobolectricTest {
     }
     composeTestRule.waitForIdle()
 
-    // Expand numbers manager
-    composeTestRule.onNodeWithTag("numbers_settings_button").performScrollTo().performClick()
+    // Open Numbers tab
+    composeTestRule.onNodeWithTag("settings_tab_numbers").performClick()
     composeTestRule.waitForIdle()
 
     // Check Auto Format button exists and click it
@@ -765,6 +782,10 @@ class AppFeaturesRobolectricTest {
     }
     composeTestRule.waitForIdle()
 
+    // Open Proxy sub-tab
+    composeTestRule.onNodeWithTag("settings_subtab_proxy").performClick()
+    composeTestRule.waitForIdle()
+
     // Compact Rotate button toggles ON then OFF
     composeTestRule.onNodeWithTag("auto_rotate_proxy_button").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithText("Rotate").performScrollTo().assertIsDisplayed()
@@ -776,9 +797,7 @@ class AppFeaturesRobolectricTest {
     composeTestRule.onNodeWithText("Rotate").assertIsDisplayed()
     assertEquals(listOf(true, false), toggleHistory)
 
-    // Expand proxy panel and verify Proxy Pool List & Rotate API URL fields exist
-    composeTestRule.onNodeWithTag("proxy_settings_button").performScrollTo().performClick()
-    composeTestRule.waitForIdle()
+    // Verify Proxy Pool List & Rotate API URL fields exist
     composeTestRule.onNodeWithTag("proxy_pool_input").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("proxy_rotate_url_input").performScrollTo().assertIsDisplayed()
   }
@@ -911,7 +930,7 @@ class AppFeaturesRobolectricTest {
   }
 
   @Test
-  fun `SettingsDialog Select Mode switches cleanly between Default Find and Create`() {
+  fun `SettingsDialog Select Mode removes Default and switches between Find Create and PC CLONE`() {
     val modes = mutableListOf<AutomationMode>()
     composeTestRule.setContent {
       MyApplicationTheme(darkTheme = true) {
@@ -927,7 +946,7 @@ class AppFeaturesRobolectricTest {
           onDisableProxy = {},
           onSaveNumbers = {},
           onClearNumbers = {},
-          automationMode = AutomationMode.DEFAULT,
+          automationMode = AutomationMode.FIND_MY_ACCOUNT,
           onSelectAutomationMode = { modes.add(it) },
           onDismiss = {}
         )
@@ -935,18 +954,18 @@ class AppFeaturesRobolectricTest {
     }
     composeTestRule.waitForIdle()
 
-    composeTestRule.onNodeWithTag("select_automation_mode_button").performScrollTo().performClick()
-    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("select_mode_panel").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("automation_mode_default_button").assertDoesNotExist()
     composeTestRule.onNodeWithTag("automation_mode_find_button").performScrollTo().performClick()
     composeTestRule.onNodeWithTag("automation_mode_create_button").performScrollTo().performClick()
-    composeTestRule.onNodeWithTag("automation_mode_default_button").performScrollTo().performClick()
+    composeTestRule.onNodeWithTag("automation_mode_pc_clone_button").performScrollTo().performClick()
     composeTestRule.waitForIdle()
 
     assertEquals(
       listOf(
         AutomationMode.FIND_MY_ACCOUNT,
         AutomationMode.CREATE_ACCOUNT,
-        AutomationMode.DEFAULT
+        AutomationMode.PC_CLONE
       ),
       modes
     )
@@ -1129,8 +1148,8 @@ class AppFeaturesRobolectricTest {
     }
     composeTestRule.waitForIdle()
 
-    // Set Password flow
-    composeTestRule.onNodeWithTag("set_password_settings_button").performScrollTo().performClick()
+    // Password sub-tab flow
+    composeTestRule.onNodeWithTag("settings_subtab_password").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("new_password_input").performScrollTo().performTextInput("Secret99!")
     composeTestRule.onNodeWithTag("confirm_password_input").performScrollTo().performTextInput("Secret99!")
@@ -1138,8 +1157,8 @@ class AppFeaturesRobolectricTest {
     composeTestRule.waitForIdle()
     assertEquals("Secret99!", savedPassword)
 
-    // Proxy protocol + Apply + Disable buttons
-    composeTestRule.onNodeWithTag("proxy_settings_button").performScrollTo().performClick()
+    // Proxy sub-tab: protocol + Apply + Disable buttons
+    composeTestRule.onNodeWithTag("settings_subtab_proxy").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("proxy_protocol_socks5").performScrollTo().performClick()
     composeTestRule.onNodeWithTag("proxy_apply_button").performScrollTo().performClick()
@@ -1151,6 +1170,61 @@ class AppFeaturesRobolectricTest {
     composeTestRule.onNodeWithTag("proxy_disable_button").performScrollTo().performClick()
     composeTestRule.waitForIdle()
     assertTrue(disabledProxy)
+  }
+
+  @Test
+  fun `Control Settings floating header quick START STOP Site Clear and Tabs work cleanly`() {
+    var toggledStartStop = 0
+    var openedSiteDialog = 0
+    var quickCleared = 0
+    var dismissed = 0
+
+    composeTestRule.setContent {
+      MyApplicationTheme(darkTheme = true) {
+        SettingsDialog(
+          userAgentMode = UserAgentMode.ANDROID,
+          currentUrl = URL_FB,
+          proxySettings = ProxySettings(),
+          isProxySupported = true,
+          serialNumbers = listOf("01700000001", "01700000002"),
+          onSelectUserAgent = {},
+          onLoadCustomUrl = {},
+          onApplyProxy = { _, _ -> },
+          onDisableProxy = {},
+          onSaveNumbers = {},
+          onClearNumbers = {},
+          activeWindowCount = 4,
+          isAutomationRunning = false,
+          pageModeLabel = "Ltd (m.fb)",
+          onToggleStartStop = { toggledStartStop++ },
+          onOpenSiteDialog = { openedSiteDialog++ },
+          onQuickClear = { quickCleared++ },
+          onDismiss = { dismissed++ }
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithText("Control Settings").assertIsDisplayed()
+    composeTestRule.onNodeWithText("START 4X").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Numbers (2)").assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag("settings_quick_start_stop_button").performClick()
+    composeTestRule.onNodeWithTag("settings_quick_site_badge").performClick()
+    composeTestRule.onNodeWithTag("settings_quick_view_proxy_badge").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("desktop_mode_button").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("settings_quick_view_proxy_badge").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("proxy_settings_button").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("settings_quick_clear_button").performClick()
+    composeTestRule.onNodeWithTag("settings_close_button").performClick()
+    composeTestRule.waitForIdle()
+
+    assertEquals(1, toggledStartStop)
+    assertEquals(1, openedSiteDialog)
+    assertEquals(1, quickCleared)
+    assertEquals(1, dismissed)
   }
 
   @Test
@@ -1422,6 +1496,106 @@ class AppFeaturesRobolectricTest {
       assertEquals("BN", LanguageManager.loadSavedLanguage(context).shortCode)
       firebaseFile.delete()
     }
+  }
+
+  @Test
+  fun `AutomationLanguagePack covers all supported and extra languages safely`() {
+    val primarySamples = listOf(
+      "next", "পরবর্তী", "आगे", "التالي", "siguiente", "suivant", "weiter",
+      "avançar", "lanjut", "ileri", "далее", "tiếp tục", "ถัดไป", "اگلا",
+      "下一步", "次へ", "다음", "avanti",
+      "seterusnya", "अर्को", "ادامه", "அடுத்தது", "తదుపరి", "ਅੱਗੇ", "पुढे", "આગળ"
+    )
+    primarySamples.forEach { token ->
+      assertTrue(
+        "CREATE_PRIMARY_KEYWORDS should include $token",
+        AutomationLanguagePack.CREATE_PRIMARY_KEYWORDS.contains(token)
+      )
+    }
+
+    val findSamples = listOf(
+      "search", "খুঁজুন", "खोजें", "بحث", "buscar", "rechercher", "suchen",
+      "pesquisar", "cari", "ara", "поиск", "tìm kiếm", "ค้นหา", "تلاش کریں",
+      "搜索", "検索", "검색", "cerca", "hanapin", "szukaj", "zoeken", "знайти"
+    )
+    findSamples.forEach { token ->
+      assertTrue(
+        "FIND_PRIMARY_KEYWORDS should include $token",
+        AutomationLanguagePack.FIND_PRIMARY_KEYWORDS.contains(token)
+      )
+    }
+
+    // Ensure ambiguous short substrings that broke English forms are NOT present as bare substrings
+    assertFalse(AutomationLanguagePack.AGE_STEP_INDICATORS.contains("age"))
+    assertFalse(AutomationLanguagePack.FIRST_NAME_KEYWORDS.contains("ad"))
+  }
+
+  @Test
+  fun `AutomationManager injects all-language Create and Find scripts safely`() {
+    val createScript = AutomationManager.buildSmartAutomationScript(
+      slotIndex = 0,
+      serialNumbers = listOf("+8801712345678"),
+      automationMode = AutomationMode.CREATE_ACCOUNT,
+      configuredPassword = "Pass@1234",
+      startUrl = URL_FB,
+      isDesktopMode = false
+    )
+    val findScript = AutomationManager.buildSmartAutomationScript(
+      slotIndex = 0,
+      serialNumbers = listOf("+8801712345678"),
+      automationMode = AutomationMode.FIND_MY_ACCOUNT,
+      configuredPassword = "",
+      startUrl = "https://m.facebook.com/login/identify/",
+      isDesktopMode = true
+    )
+
+    listOf(createScript, findScript).forEach { script ->
+      assertTrue(script.contains("lpCreatePrimaryKw"))
+      assertTrue(script.contains("lpFindPrimaryKw"))
+      assertTrue(script.contains("lpAccountFound"))
+      assertTrue(script.contains("lpNoAccount"))
+      assertTrue(script.contains("lpConfirmKw"))
+      assertTrue(script.contains("lpNegativeKw"))
+      assertTrue(script.contains("lpFemaleLabels"))
+      assertTrue(script.contains("lpMaleLabels"))
+      assertTrue(script.contains("matchesToken"))
+      assertTrue(script.contains("hasAnyToken"))
+    }
+
+    // Representative multi-script button/result tokens present in generated JS
+    assertTrue(createScript.contains("পরবর্তী"))
+    assertTrue(createScript.contains("التالي"))
+    assertTrue(createScript.contains("次へ"))
+    assertTrue(createScript.contains("다음"))
+    assertTrue(createScript.contains("ถัดไป"))
+    assertTrue(createScript.contains("далее"))
+    assertTrue(findScript.contains("بحث"))
+    assertTrue(findScript.contains("tìm kiếm"))
+    assertTrue(findScript.contains("нет результатов поиска"))
+    assertTrue(findScript.contains("restablecer tu contraseña"))
+  }
+
+  @Test
+  fun `Create Account automation selects Send code via SMS over WhatsApp`() {
+    assertTrue(AutomationLanguagePack.SMS_DELIVERY_KEYWORDS.contains("send code via sms"))
+    assertTrue(AutomationLanguagePack.SMS_DELIVERY_KEYWORDS.contains("এসএমএসের মাধ্যমে কোড পাঠান"))
+    assertTrue(AutomationLanguagePack.WHATSAPP_DELIVERY_KEYWORDS.contains("whatsapp"))
+
+    val createScript = AutomationManager.buildSmartAutomationScript(
+      slotIndex = 0,
+      serialNumbers = listOf("+8801712345678"),
+      automationMode = AutomationMode.CREATE_ACCOUNT,
+      configuredPassword = "Pass@1234",
+      startUrl = URL_FB,
+      isDesktopMode = false
+    )
+
+    assertTrue(createScript.contains("selectSmsDeliveryOptionIfPresent"))
+    assertTrue(createScript.contains("option-title"))
+    assertTrue(createScript.contains("lpSmsDelivery"))
+    assertTrue(createScript.contains("lpWhatsappDelivery"))
+    assertTrue(createScript.contains("SmsOption|"))
+    assertTrue(createScript.contains("send code via sms"))
   }
 }
 

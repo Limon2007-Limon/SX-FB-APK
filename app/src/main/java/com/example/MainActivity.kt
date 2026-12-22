@@ -441,220 +441,276 @@ fun ControlPanelScreen(
     return
   }
 
-  if (showSettingsDialog) {
-    SettingsDialog(
-      userAgentMode = userAgentMode,
-      currentUrl = activeUrl,
-      proxySettings = proxySettings,
-      isProxySupported = isProxySupported,
-      serialNumbers = serialNumbers,
-      onSelectUserAgent = { selectedMode ->
-        userAgentMode = selectedMode
-        showSettingsDialog = false
-        for (i in 1..10) {
-          val idx = i - 1
-          slots[idx] = slots[idx].copy(status = "Loading...", isRunning = true)
-          webViews[i]?.let { webView ->
-            applyUserAgentMode(webView, context, selectedMode)
-            loadUrlWithLanguage(webView, activeUrl, slotLanguages[i] ?: activeLanguage)
-          }
+  fun toggleAutomation() {
+    if (isAutomationRunning) {
+      automationJob?.cancel()
+      automationJob = null
+      batchClearJob?.cancel()
+      batchClearJob = null
+      findBatchCoordinator.cancelBatch()
+      syncFindBatchStatus()
+      isAutomationRunning = false
+      pausedSlotIds.clear()
+      slotUserTouchUntilMs.clear()
+      for (i in slots.indices) {
+        if (slots[i].status == "Automating...") {
+          slots[i] = slots[i].copy(status = "Stopped", isRunning = false)
         }
-        scope.launch {
-          repository.saveWorkspaceSettings(activeUrl, selectedMode)
-          val label = if (selectedMode == UserAgentMode.DESKTOP) "Windows Mode" else "Android Mobile"
-          snackbarHostState.showSnackbar("Switched all 10 windows to $label")
-        }
-      },
-      onLoadCustomUrl = { url ->
-        showSettingsDialog = false
-        applyWebsiteToAllWindows(
-          url = url,
-          uaMode = userAgentMode,
-          feedback = "Loading custom URL in all 10 windows"
+      }
+      scope.launch {
+        snackbarHostState.showSnackbar("Automation stopped")
+      }
+      return
+    }
+
+    if (automationMode == AutomationMode.PC_CLONE) {
+      scope.launch {
+        snackbarHostState.showSnackbar("PC CLONE button selected (no automation feature active).")
+      }
+      return
+    }
+    if (automationMode == AutomationMode.CREATE_ACCOUNT && automationPassword.isBlank()) {
+      scope.launch {
+        snackbarHostState.showSnackbar("Warning: Password is empty. Please configure password in Settings > Password.")
+      }
+    } else if (serialNumbers.isEmpty() && automationMode != AutomationMode.DEFAULT) {
+      scope.launch {
+        snackbarHostState.showSnackbar("Warning: Number list is empty. Add numbers in Numbers tab.")
+      }
+    }
+    batchClearJob?.cancel()
+    batchClearJob = null
+    if (automationMode == AutomationMode.FIND_MY_ACCOUNT && serialNumbers.isNotEmpty()) {
+      findBatchCoordinator.startBatch(automationMode, serialNumbers)
+    } else {
+      findBatchCoordinator.cancelBatch()
+    }
+    syncFindBatchStatus()
+    slotLoadingSinceMs.clear()
+    val initialLimit = activeWindowCount.coerceIn(1, slots.size)
+    for (i in slots.indices) {
+      if (i < initialLimit) {
+        slots[i] = slots[i].copy(status = "Automating...", isRunning = true)
+      } else {
+        slots[i] = slots[i].copy(status = "Standby", isRunning = false)
+      }
+    }
+    isAutomationRunning = true
+    automationJob?.cancel()
+    automationJob = scope.launch {
+      try {
+        snackbarHostState.showSnackbar(
+          "Automation started (${automationMode.label}) • $initialLimit slots • ${automationDelaySeconds}s delay"
         )
-      },
-      onApplyProxy = { newProxy, onError ->
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !ProxyNotifier.hasNotificationPermission(context)) {
-          notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
-        scope.launch {
-          ProxyManager.applyProxyWithVerification(
-            context = context,
-            settings = newProxy,
-            isRotation = false,
-            sendNotification = true
-          ) { success, message ->
-            if (success) {
-              proxySettings = ProxyManager.activeSettings
-              proxyReady = true
-              showSettingsDialog = false
-              for (i in 1..10) {
-                val idx = i - 1
-                slots[idx] = slots[idx].copy(status = "Loading...", isRunning = true)
-                webViews[i]?.let { webView ->
-                  loadUrlWithLanguage(webView, activeUrl, slotLanguages[i] ?: activeLanguage)
+        var step = 0
+        var isRotatingProxy = false
+        while (isActive && isAutomationRunning && !findBatchCoordinator.isClearInProgress()) {
+          val delayMs = automationDelaySeconds.coerceIn(1, 10) * 1000L
+          kotlinx.coroutines.delay(delayMs)
+          if (!isActive || !isAutomationRunning || findBatchCoordinator.isClearInProgress()) break
+          step++
+          if (proxySettings.autoRotate && proxySettings.hasRotateSource() && step > 1 && step % 4 == 0 && !isRotatingProxy) {
+            isRotatingProxy = true
+            launch {
+              try {
+                ProxyManager.rotateNextProxy(context, proxySettings) { rotatedOk, rotateMsg, updated ->
+                  proxySettings = updated
+                  scope.launch { snackbarHostState.showSnackbar(rotateMsg) }
+                  if (rotatedOk) {
+                    for (i in 1..10) {
+                      webViews[i]?.reload()
+                    }
+                  }
                 }
+              } finally {
+                isRotatingProxy = false
               }
-              scope.launch { snackbarHostState.showSnackbar(message) }
-            } else {
-              proxySettings = ProxyManager.activeSettings
-              onError(message)
-              scope.launch { snackbarHostState.showSnackbar(message) }
+            }
+          }
+          val currentNumbers = serialNumbers
+          val currentMode = automationMode
+          val currentPassword = automationPassword
+          val currentIsDesktop = userAgentMode == UserAgentMode.DESKTOP
+          val nowUptime = SystemClock.uptimeMillis()
+          val slotLimit = activeWindowCount.coerceIn(1, slots.size)
+          for (i in 0 until slotLimit) {
+            if (!isActive || !isAutomationRunning || findBatchCoordinator.isClearInProgress()) break
+            val slotId = i + 1
+            if (pausedSlotIds[slotId] == true) continue
+            if (nowUptime < (slotUserTouchUntilMs[slotId] ?: 0L)) continue
+            webViews[slotId]?.let { webView ->
+              val progress = webView.progress
+              val isBusyLoading = if (progress in 1..99) {
+                val startedAt = slotLoadingSinceMs.getOrPut(slotId) { nowUptime }
+                (nowUptime - startedAt) < 12000L
+              } else {
+                slotLoadingSinceMs.remove(slotId)
+                false
+              }
+              if (!isBusyLoading) {
+                val currentStartUrl = activeUrl
+                AutomationManager.executeContinuousAutomation(
+                  webView = webView,
+                  slotId = slotId,
+                  serialNumbers = currentNumbers,
+                  automationMode = currentMode,
+                  configuredPassword = currentPassword,
+                  startUrl = currentStartUrl,
+                  isDesktopMode = currentIsDesktop,
+                  onNumberCategorized = { num, hasAccount ->
+                    val saveResult = NumberListManager.saveFindAccountResult(context, num, hasAccount)
+                    if (saveResult.isSuccess) {
+                      if (hasAccount) {
+                        accountsFound = NumberListManager.loadAccountsFound(context)
+                      } else {
+                        noAccounts = NumberListManager.loadNoAccounts(context)
+                      }
+                    }
+                    if (currentMode == AutomationMode.FIND_MY_ACCOUNT) {
+                      val outcome = if (hasAccount) {
+                        FindBatchOutcome.ACCOUNT_FOUND
+                      } else {
+                        FindBatchOutcome.NO_ACCOUNT
+                      }
+                      val batchProgress = findBatchCoordinator.recordAutomationOutcome(
+                        mode = currentMode,
+                        number = num,
+                        outcome = outcome,
+                        resultSaved = saveResult.isSuccess
+                      )
+                      syncFindBatchStatus()
+                      if (batchProgress.shouldTriggerAutoClear) {
+                        automationJob?.cancel()
+                        automationJob = null
+                        isAutomationRunning = false
+                        pausedSlotIds.clear()
+                        slotUserTouchUntilMs.clear()
+                        batchClearJob?.cancel()
+                        batchClearJob = scope.launch {
+                          try {
+                            for (slotIdx in slots.indices) {
+                              slots[slotIdx] = slots[slotIdx].copy(
+                                status = "Clearing...",
+                                isRunning = false
+                              )
+                            }
+                            val targetWebViews = (1..10).mapNotNull { webViews[it] }
+                            val targetUrl = activeUrl
+                            val result = runFindBatchClearAndReload(
+                              coordinator = findBatchCoordinator,
+                              clearAction = {
+                                clearWebsiteSessions(
+                                  webViews = targetWebViews,
+                                  clearCache = false
+                                )
+                              },
+                              activeWindowCount = activeWindowCount,
+                              reloadWindow = { reloadSlotId ->
+                                val reloadIdx = reloadSlotId - 1
+                                if (reloadIdx in slots.indices) {
+                                  slots[reloadIdx] = slots[reloadIdx].copy(
+                                    status = "Loading...",
+                                    isRunning = false
+                                  )
+                                }
+                                webViews[reloadSlotId]?.let { wv ->
+                                  loadUrlWithLanguage(
+                                    wv,
+                                    targetUrl,
+                                    slotLanguages[reloadSlotId] ?: activeLanguage
+                                  )
+                                }
+                              },
+                              onStateChanged = { syncFindBatchStatus() }
+                            )
+                            if (!isActive) return@launch
+                            if (result.isFailure) {
+                              for (slotIdx in slots.indices) {
+                                slots[slotIdx] = slots[slotIdx].copy(
+                                  status = "Stopped",
+                                  isRunning = false
+                                )
+                              }
+                              snackbarHostState.showSnackbar("Session clear failed")
+                            } else {
+                              snackbarHostState.showSnackbar(
+                                "All numbers checked • Website sessions cleared"
+                              )
+                            }
+                          } catch (e: CancellationException) {
+                            throw e
+                          } catch (_: Throwable) {
+                            findBatchCoordinator.markClearFailed()
+                            syncFindBatchStatus()
+                            snackbarHostState.showSnackbar("Session clear failed")
+                          } finally {
+                            batchClearJob = null
+                          }
+                        }
+                      }
+                    }
+                  },
+                  onNumberConsumed = { consumedNum ->
+                    val updatedList = serialNumbers.filterNot { it == consumedNum }
+                    if (updatedList.size != serialNumbers.size) {
+                      serialNumbers = updatedList
+                      NumberListManager.saveNumbers(context, updatedList)
+                    }
+                  }
+                )
+              }
             }
           }
         }
-      },
-      onDisableProxy = {
-        ProxyManager.disableProxy(context, keepFields = true) { _, message ->
-          proxySettings = ProxyManager.activeSettings
-          proxyReady = true
-          showSettingsDialog = false
-          for (i in 1..10) {
-            val idx = i - 1
-            slots[idx] = slots[idx].copy(status = "Loading...", isRunning = true)
-            webViews[i]?.let { webView ->
-              loadUrlWithLanguage(webView, activeUrl, slotLanguages[i] ?: activeLanguage)
-            }
+      } finally {
+        isAutomationRunning = false
+        automationJob = null
+      }
+    }
+  }
+
+  fun clearAllSessionsFast() {
+    automationJob?.cancel()
+    automationJob = null
+    batchClearJob?.cancel()
+    batchClearJob = null
+    findBatchCoordinator.cancelBatch()
+    syncFindBatchStatus()
+    isAutomationRunning = false
+    pausedSlotIds.clear()
+    slotUserTouchUntilMs.clear()
+    clearReloadJob?.cancel()
+    clearReloadJob = null
+
+    for (i in 1..10) {
+      val idx = i - 1
+      if (idx in slots.indices) {
+        slots[idx] = slots[idx].copy(status = "Clearing...", isRunning = false)
+      }
+    }
+
+    clearAllWindowsSessions(webViews.values.toList()) {
+      clearReloadJob = scope.launch {
+        val target = activeUrl
+        val activeLimit = activeWindowCount.coerceIn(1, 10)
+        val orderedSlots = (1..activeLimit).toList() + ((activeLimit + 1)..10).toList()
+
+        for ((orderIdx, slotId) in orderedSlots.withIndex()) {
+          if (!isActive) break
+          val idx = slotId - 1
+          if (idx in slots.indices) {
+            slots[idx] = slots[idx].copy(status = "Loading...", isRunning = false)
           }
-          ProxyNotifier.notifyFallbackToDevice(context, message)
-          scope.launch { snackbarHostState.showSnackbar(message) }
-        }
-      },
-      onToggleAutoRotate = { enabled ->
-        if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !ProxyNotifier.hasNotificationPermission(context)) {
-          notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
-        proxySettings = ProxyManager.setAutoRotate(context, enabled)
-        val msg = if (enabled) {
-          if (proxySettings.hasRotateSource()) {
-            "Auto Proxy Rotation: ON"
-          } else {
-            "Auto Proxy Rotation: ON • Add Pool List or Rotate API URL"
+          webViews[slotId]?.let { webView ->
+            loadUrlWithLanguage(webView, target, slotLanguages[slotId] ?: activeLanguage)
           }
-        } else {
-          "Auto Proxy Rotation: OFF"
-        }
-        scope.launch { snackbarHostState.showSnackbar(msg) }
-      },
-      onSaveNumbers = { numbers ->
-        serialNumbers = numbers
-        NumberListManager.saveNumbers(context, numbers)
-      },
-      onClearNumbers = {
-        serialNumbers = emptyList()
-        NumberListManager.clearNumbers(context)
-      },
-      userEmail = userEmail,
-      numbersFeatureEnabled = appConfig.numbersFeatureEnabled,
-      proxyFeatureEnabled = appConfig.proxyFeatureEnabled,
-      customUrlFeatureEnabled = appConfig.customUrlFeatureEnabled,
-      isAdmin = isAdmin,
-      onOpenAdminControl = {
-        showSettingsDialog = false
-        showAdminControl = true
-      },
-      onSignOut = {
-        showSettingsDialog = false
-        signOut(credentialManager, scope)
-      },
-      activeLanguage = activeLanguage,
-      slotLanguages = slotLanguages,
-      automationPassword = automationPassword,
-      onSaveAutomationPassword = { pwd ->
-        automationPassword = pwd
-        NumberListManager.saveAutomationPassword(context, pwd)
-      },
-      automationMode = automationMode,
-      onSelectAutomationMode = { mode ->
-        automationMode = mode
-        NumberListManager.saveAutomationMode(context, mode)
-        if (mode != AutomationMode.FIND_MY_ACCOUNT) {
-          batchClearJob?.cancel()
-          batchClearJob = null
-          findBatchCoordinator.cancelBatch()
-          syncFindBatchStatus()
-        }
-        scope.launch { snackbarHostState.showSnackbar("Automation mode: ${mode.label}") }
-      },
-      automationDelaySeconds = automationDelaySeconds,
-      onSelectAutomationDelay = { seconds ->
-        automationDelaySeconds = seconds
-        NumberListManager.saveAutomationDelaySeconds(context, seconds)
-        scope.launch { snackbarHostState.showSnackbar("Automation speed: ${seconds}s delay") }
-      },
-      activeWindowCount = activeWindowCount,
-      onSelectActiveWindowCount = { count ->
-        activeWindowCount = count
-        NumberListManager.saveActiveWindowCount(context, count)
-        if (isAutomationRunning) {
-          for (i in slots.indices) {
-            if (i < count) {
-              slots[i] = slots[i].copy(status = "Automating...", isRunning = true)
-            } else if (slots[i].status == "Automating...") {
-              slots[i] = slots[i].copy(status = "Standby", isRunning = false)
-            }
+          if (orderIdx < orderedSlots.lastIndex) {
+            kotlinx.coroutines.delay(if (slotId <= activeLimit) 60L else 120L)
           }
         }
-        scope.launch { snackbarHostState.showSnackbar("Active windows: $count slots") }
-      },
-      accountsFound = accountsFound,
-      noAccounts = noAccounts,
-      onExportAccountsFound = { uri ->
-        NumberListManager.writeNumbersToUri(context, uri, accountsFound)
-          .onSuccess { scope.launch { snackbarHostState.showSnackbar("Exported $FILE_ACCOUNTS_FOUND successfully") } }
-          .onFailure { scope.launch { snackbarHostState.showSnackbar("Export failed: ${it.localizedMessage}") } }
-      },
-      onExportNoAccounts = { uri ->
-        NumberListManager.writeNumbersToUri(context, uri, noAccounts)
-          .onSuccess { scope.launch { snackbarHostState.showSnackbar("Exported $FILE_NO_ACCOUNTS successfully") } }
-          .onFailure { scope.launch { snackbarHostState.showSnackbar("Export failed: ${it.localizedMessage}") } }
-      },
-      onClearResults = {
-        NumberListManager.clearResults(context)
-        accountsFound = emptyList()
-        noAccounts = emptyList()
-        scope.launch { snackbarHostState.showSnackbar("Result files cleared") }
-      },
-      onRandomizeLanguage = {
-        val nextLang = LanguageManager.pickRandomNext(activeLanguage)
-        activeLanguage = nextLang
-        slotLanguages = (1..LanguageManager.TOTAL_WINDOWS).associateWith { nextLang }
-        LanguageManager.saveAllSlotLanguages(context, nextLang)
-        for (i in 1..10) {
-          val idx = i - 1
-          slots[idx] = slots[idx].copy(status = "Loading...", isRunning = true)
-          webViews[i]?.let { webView ->
-            loadUrlWithLanguage(webView, activeUrl, nextLang)
-          }
-        }
-        nextLang
-      },
-      onSetWindowLanguage = { windowId, lang ->
-        slotLanguages = slotLanguages.toMutableMap().apply { put(windowId, lang) }
-        LanguageManager.saveSlotLanguage(context, windowId, lang)
-        val idx = windowId - 1
-        if (idx in slots.indices) {
-          slots[idx] = slots[idx].copy(status = "Loading...", isRunning = true)
-        }
-        webViews[windowId]?.let { webView ->
-          loadUrlWithLanguage(webView, activeUrl, lang)
-        }
-      },
-      onApplyLanguageToAllWindows = { lang ->
-        activeLanguage = lang
-        slotLanguages = (1..LanguageManager.TOTAL_WINDOWS).associateWith { lang }
-        LanguageManager.saveAllSlotLanguages(context, lang)
-        for (i in 1..10) {
-          val idx = i - 1
-          slots[idx] = slots[idx].copy(status = "Loading...", isRunning = true)
-          webViews[i]?.let { webView ->
-            loadUrlWithLanguage(webView, activeUrl, lang)
-          }
-        }
-      },
-      onDismiss = { showSettingsDialog = false }
-    )
-    return
+        snackbarHostState.showSnackbar("All 10 windows sessions cleared • Reloading fast")
+      }
+    }
   }
 
   if (showSiteDialog) {
@@ -748,11 +804,11 @@ fun ControlPanelScreen(
     )
   }
 
-  Scaffold(
-    containerColor = Color(0xFF0B1220),
-    snackbarHost = { SnackbarHost(snackbarHostState) },
-    modifier = Modifier.fillMaxSize()
-  ) { innerPadding ->
+  Box(modifier = Modifier.fillMaxSize()) {
+    Scaffold(
+      containerColor = Color(0xFF0B1220),
+      modifier = Modifier.fillMaxSize()
+    ) { innerPadding ->
     Box(
       modifier = Modifier
         .fillMaxSize()
@@ -898,227 +954,7 @@ fun ControlPanelScreen(
               .weight(1f)
               .padding(horizontal = 4.dp)
               .testTag(if (isAutomationRunning) "stop_button" else "start_button"),
-            onClick = {
-              if (isAutomationRunning) {
-                automationJob?.cancel()
-                automationJob = null
-                batchClearJob?.cancel()
-                batchClearJob = null
-                findBatchCoordinator.cancelBatch()
-                syncFindBatchStatus()
-                isAutomationRunning = false
-                pausedSlotIds.clear()
-                slotUserTouchUntilMs.clear()
-                for (i in slots.indices) {
-                  if (slots[i].status == "Automating...") {
-                    slots[i] = slots[i].copy(status = "Stopped", isRunning = false)
-                  }
-                }
-                scope.launch {
-                  snackbarHostState.showSnackbar("Automation stopped")
-                }
-                return@DashboardButton
-              }
-
-              if (automationMode == AutomationMode.CREATE_ACCOUNT && automationPassword.isBlank()) {
-                scope.launch {
-                  snackbarHostState.showSnackbar("Warning: Password is empty. Please configure password in Settings > Set Password.")
-                }
-              } else if (serialNumbers.isEmpty() && automationMode != AutomationMode.DEFAULT) {
-                scope.launch {
-                  snackbarHostState.showSnackbar("Warning: Number list is empty. Add numbers in Settings > Add Number.")
-                }
-              }
-              batchClearJob?.cancel()
-              batchClearJob = null
-              if (automationMode == AutomationMode.FIND_MY_ACCOUNT && serialNumbers.isNotEmpty()) {
-                findBatchCoordinator.startBatch(automationMode, serialNumbers)
-              } else {
-                findBatchCoordinator.cancelBatch()
-              }
-              syncFindBatchStatus()
-              slotLoadingSinceMs.clear()
-              val initialLimit = activeWindowCount.coerceIn(1, slots.size)
-              for (i in slots.indices) {
-                if (i < initialLimit) {
-                  slots[i] = slots[i].copy(status = "Automating...", isRunning = true)
-                } else {
-                  slots[i] = slots[i].copy(status = "Standby", isRunning = false)
-                }
-              }
-              isAutomationRunning = true
-              automationJob?.cancel()
-              automationJob = scope.launch {
-                try {
-                  snackbarHostState.showSnackbar(
-                    "Automation started (${automationMode.label}) • $initialLimit slots • ${automationDelaySeconds}s delay"
-                  )
-                  var step = 0
-                  var isRotatingProxy = false
-                  while (isActive && isAutomationRunning && !findBatchCoordinator.isClearInProgress()) {
-                    val delayMs = automationDelaySeconds.coerceIn(1, 10) * 1000L
-                    kotlinx.coroutines.delay(delayMs)
-                    if (!isActive || !isAutomationRunning || findBatchCoordinator.isClearInProgress()) break
-                    step++
-                    if (proxySettings.autoRotate && proxySettings.hasRotateSource() && step > 1 && step % 4 == 0 && !isRotatingProxy) {
-                      isRotatingProxy = true
-                      launch {
-                        try {
-                          ProxyManager.rotateNextProxy(context, proxySettings) { rotatedOk, rotateMsg, updated ->
-                            proxySettings = updated
-                            scope.launch { snackbarHostState.showSnackbar(rotateMsg) }
-                            if (rotatedOk) {
-                              for (i in 1..10) {
-                                webViews[i]?.reload()
-                              }
-                            }
-                          }
-                        } finally {
-                          isRotatingProxy = false
-                        }
-                      }
-                    }
-                    val currentNumbers = serialNumbers
-                    val currentMode = automationMode
-                    val currentPassword = automationPassword
-                    val currentIsDesktop = userAgentMode == UserAgentMode.DESKTOP
-                    val nowUptime = SystemClock.uptimeMillis()
-                    val slotLimit = activeWindowCount.coerceIn(1, slots.size)
-                    for (i in 0 until slotLimit) {
-                      if (!isActive || !isAutomationRunning || findBatchCoordinator.isClearInProgress()) break
-                      val slotId = i + 1
-                      if (pausedSlotIds[slotId] == true) continue
-                      if (nowUptime < (slotUserTouchUntilMs[slotId] ?: 0L)) continue
-                      webViews[slotId]?.let { webView ->
-                        val progress = webView.progress
-                        val isBusyLoading = if (progress in 1..99) {
-                          val startedAt = slotLoadingSinceMs.getOrPut(slotId) { nowUptime }
-                          (nowUptime - startedAt) < 12000L
-                        } else {
-                          slotLoadingSinceMs.remove(slotId)
-                          false
-                        }
-                        if (!isBusyLoading) {
-                          val currentStartUrl = activeUrl
-                          AutomationManager.executeContinuousAutomation(
-                            webView = webView,
-                            slotId = slotId,
-                            serialNumbers = currentNumbers,
-                            automationMode = currentMode,
-                            configuredPassword = currentPassword,
-                            startUrl = currentStartUrl,
-                            isDesktopMode = currentIsDesktop,
-                            onNumberCategorized = { num, hasAccount ->
-                              val saveResult = NumberListManager.saveFindAccountResult(context, num, hasAccount)
-                              if (saveResult.isSuccess) {
-                                if (hasAccount) {
-                                  accountsFound = NumberListManager.loadAccountsFound(context)
-                                } else {
-                                  noAccounts = NumberListManager.loadNoAccounts(context)
-                                }
-                              }
-                              if (currentMode == AutomationMode.FIND_MY_ACCOUNT) {
-                                val outcome = if (hasAccount) {
-                                  FindBatchOutcome.ACCOUNT_FOUND
-                                } else {
-                                  FindBatchOutcome.NO_ACCOUNT
-                                }
-                                val batchProgress = findBatchCoordinator.recordAutomationOutcome(
-                                  mode = currentMode,
-                                  number = num,
-                                  outcome = outcome,
-                                  resultSaved = saveResult.isSuccess
-                                )
-                                syncFindBatchStatus()
-                                if (batchProgress.shouldTriggerAutoClear) {
-                                  automationJob?.cancel()
-                                  automationJob = null
-                                  isAutomationRunning = false
-                                  pausedSlotIds.clear()
-                                  slotUserTouchUntilMs.clear()
-                                  batchClearJob?.cancel()
-                                  batchClearJob = scope.launch {
-                                    try {
-                                      for (slotIdx in slots.indices) {
-                                        slots[slotIdx] = slots[slotIdx].copy(
-                                          status = "Clearing...",
-                                          isRunning = false
-                                        )
-                                      }
-                                      val targetWebViews = (1..10).mapNotNull { webViews[it] }
-                                      val targetUrl = activeUrl
-                                      val result = runFindBatchClearAndReload(
-                                        coordinator = findBatchCoordinator,
-                                        clearAction = {
-                                          clearWebsiteSessions(
-                                            webViews = targetWebViews,
-                                            clearCache = false
-                                          )
-                                        },
-                                        activeWindowCount = activeWindowCount,
-                                        reloadWindow = { reloadSlotId ->
-                                          val reloadIdx = reloadSlotId - 1
-                                          if (reloadIdx in slots.indices) {
-                                            slots[reloadIdx] = slots[reloadIdx].copy(
-                                              status = "Loading...",
-                                              isRunning = false
-                                            )
-                                          }
-                                          webViews[reloadSlotId]?.let { wv ->
-                                            loadUrlWithLanguage(
-                                              wv,
-                                              targetUrl,
-                                              slotLanguages[reloadSlotId] ?: activeLanguage
-                                            )
-                                          }
-                                        },
-                                        onStateChanged = { syncFindBatchStatus() }
-                                      )
-                                      if (!isActive) return@launch
-                                      if (result.isFailure) {
-                                        for (slotIdx in slots.indices) {
-                                          slots[slotIdx] = slots[slotIdx].copy(
-                                            status = "Stopped",
-                                            isRunning = false
-                                          )
-                                        }
-                                        snackbarHostState.showSnackbar("Session clear failed")
-                                      } else {
-                                        snackbarHostState.showSnackbar(
-                                          "All numbers checked • Website sessions cleared"
-                                        )
-                                      }
-                                    } catch (e: CancellationException) {
-                                      throw e
-                                    } catch (_: Throwable) {
-                                      findBatchCoordinator.markClearFailed()
-                                      syncFindBatchStatus()
-                                      snackbarHostState.showSnackbar("Session clear failed")
-                                    } finally {
-                                      batchClearJob = null
-                                    }
-                                  }
-                                }
-                              }
-                            },
-                            onNumberConsumed = { consumedNum ->
-                              val updatedList = serialNumbers.filterNot { it == consumedNum }
-                              if (updatedList.size != serialNumbers.size) {
-                                serialNumbers = updatedList
-                                NumberListManager.saveNumbers(context, updatedList)
-                              }
-                            }
-                          )
-                        }
-                      }
-                    }
-                  }
-                } finally {
-                  isAutomationRunning = false
-                  automationJob = null
-                }
-              }
-            }
+            onClick = { toggleAutomation() }
           )
 
           // Website URL & Desktop/Mobile Selector Button (right after START)
@@ -1140,50 +976,7 @@ fun ControlPanelScreen(
             gradient = Brush.horizontalGradient(listOf(KRedDark, KRedLight)),
             borderColor = Color(0xFFFCA5A5),
             modifier = Modifier.weight(1f).padding(start = 4.dp).testTag("clear_button"),
-            onClick = {
-              automationJob?.cancel()
-              automationJob = null
-              batchClearJob?.cancel()
-              batchClearJob = null
-              findBatchCoordinator.cancelBatch()
-              syncFindBatchStatus()
-              isAutomationRunning = false
-              pausedSlotIds.clear()
-              slotUserTouchUntilMs.clear()
-              clearReloadJob?.cancel()
-              clearReloadJob = null
-
-              for (i in 1..10) {
-                val idx = i - 1
-                if (idx in slots.indices) {
-                  slots[idx] = slots[idx].copy(status = "Clearing...", isRunning = false)
-                }
-              }
-
-              clearAllWindowsSessions(webViews.values.toList()) {
-                clearReloadJob = scope.launch {
-                  val target = activeUrl
-                  val activeLimit = activeWindowCount.coerceIn(1, 10)
-                  val orderedSlots = (1..activeLimit).toList() + ((activeLimit + 1)..10).toList()
-
-                  for ((orderIdx, slotId) in orderedSlots.withIndex()) {
-                    if (!isActive) break
-                    val idx = slotId - 1
-                    if (idx in slots.indices) {
-                      slots[idx] = slots[idx].copy(status = "Loading...", isRunning = false)
-                    }
-                    webViews[slotId]?.let { webView ->
-                      loadUrlWithLanguage(webView, target, slotLanguages[slotId] ?: activeLanguage)
-                    }
-                    // Tiny stagger keeps active windows fast and avoids saturating proxy/DNS/TLS
-                    if (orderIdx < orderedSlots.lastIndex) {
-                      kotlinx.coroutines.delay(if (slotId <= activeLimit) 60L else 120L)
-                    }
-                  }
-                  snackbarHostState.showSnackbar("All 10 windows sessions cleared • Reloading fast")
-                }
-              }
-            }
+            onClick = { clearAllSessionsFast() }
           )
         }
 
@@ -1257,6 +1050,7 @@ fun ControlPanelScreen(
                     slot = slot,
                     isExpanded = isExpanded,
                     proxyReady = proxyReady,
+                    isAutomationActive = isAutomationRunning,
                     provideWebView = { getOrCreateWebView(slot.id) },
                     onRefresh = {
                       val idx = slot.id - 1
@@ -1344,6 +1138,241 @@ fun ControlPanelScreen(
         }
       }
     }
+    }
+
+    if (showSettingsDialog) {
+      SettingsDialog(
+        userAgentMode = userAgentMode,
+        currentUrl = activeUrl,
+        proxySettings = proxySettings,
+        isProxySupported = isProxySupported,
+        serialNumbers = serialNumbers,
+        onSelectUserAgent = { selectedMode ->
+          userAgentMode = selectedMode
+          showSettingsDialog = false
+          for (i in 1..10) {
+            val idx = i - 1
+            slots[idx] = slots[idx].copy(status = "Loading...", isRunning = true)
+            webViews[i]?.let { webView ->
+              applyUserAgentMode(webView, context, selectedMode)
+              loadUrlWithLanguage(webView, activeUrl, slotLanguages[i] ?: activeLanguage)
+            }
+          }
+          scope.launch {
+            repository.saveWorkspaceSettings(activeUrl, selectedMode)
+            val label = if (selectedMode == UserAgentMode.DESKTOP) "Windows Mode" else "Android Mobile"
+            snackbarHostState.showSnackbar("Switched all 10 windows to $label")
+          }
+        },
+        onLoadCustomUrl = { url ->
+          showSettingsDialog = false
+          applyWebsiteToAllWindows(
+            url = url,
+            uaMode = userAgentMode,
+            feedback = "Loading custom URL in all 10 windows"
+          )
+        },
+        onApplyProxy = { newProxy, onError ->
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !ProxyNotifier.hasNotificationPermission(context)) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+          }
+          scope.launch {
+            ProxyManager.applyProxyWithVerification(
+              context = context,
+              settings = newProxy,
+              isRotation = false,
+              sendNotification = true
+            ) { success, message ->
+              if (success) {
+                proxySettings = ProxyManager.activeSettings
+                proxyReady = true
+                showSettingsDialog = false
+                for (i in 1..10) {
+                  val idx = i - 1
+                  slots[idx] = slots[idx].copy(status = "Loading...", isRunning = true)
+                  webViews[i]?.let { webView ->
+                    loadUrlWithLanguage(webView, activeUrl, slotLanguages[i] ?: activeLanguage)
+                  }
+                }
+                scope.launch { snackbarHostState.showSnackbar(message) }
+              } else {
+                proxySettings = ProxyManager.activeSettings
+                onError(message)
+                scope.launch { snackbarHostState.showSnackbar(message) }
+              }
+            }
+          }
+        },
+        onDisableProxy = {
+          ProxyManager.disableProxy(context, keepFields = true) { _, message ->
+            proxySettings = ProxyManager.activeSettings
+            proxyReady = true
+            showSettingsDialog = false
+            for (i in 1..10) {
+              val idx = i - 1
+              slots[idx] = slots[idx].copy(status = "Loading...", isRunning = true)
+              webViews[i]?.let { webView ->
+                loadUrlWithLanguage(webView, activeUrl, slotLanguages[i] ?: activeLanguage)
+              }
+            }
+            ProxyNotifier.notifyFallbackToDevice(context, message)
+            scope.launch { snackbarHostState.showSnackbar(message) }
+          }
+        },
+        onToggleAutoRotate = { enabled ->
+          if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !ProxyNotifier.hasNotificationPermission(context)) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+          }
+          proxySettings = ProxyManager.setAutoRotate(context, enabled)
+          val msg = if (enabled) {
+            if (proxySettings.hasRotateSource()) {
+              "Auto Proxy Rotation: ON"
+            } else {
+              "Auto Proxy Rotation: ON • Add Pool List or Rotate API URL"
+            }
+          } else {
+            "Auto Proxy Rotation: OFF"
+          }
+          scope.launch { snackbarHostState.showSnackbar(msg) }
+        },
+        onSaveNumbers = { numbers ->
+          serialNumbers = numbers
+          NumberListManager.saveNumbers(context, numbers)
+        },
+        onClearNumbers = {
+          serialNumbers = emptyList()
+          NumberListManager.clearNumbers(context)
+        },
+        userEmail = userEmail,
+        numbersFeatureEnabled = appConfig.numbersFeatureEnabled,
+        proxyFeatureEnabled = appConfig.proxyFeatureEnabled,
+        customUrlFeatureEnabled = appConfig.customUrlFeatureEnabled,
+        isAdmin = isAdmin,
+        onOpenAdminControl = {
+          showSettingsDialog = false
+          showAdminControl = true
+        },
+        onSignOut = {
+          showSettingsDialog = false
+          signOut(credentialManager, scope)
+        },
+        activeLanguage = activeLanguage,
+        slotLanguages = slotLanguages,
+        automationPassword = automationPassword,
+        onSaveAutomationPassword = { pwd ->
+          automationPassword = pwd
+          NumberListManager.saveAutomationPassword(context, pwd)
+        },
+        automationMode = automationMode,
+        onSelectAutomationMode = { mode ->
+          automationMode = mode
+          NumberListManager.saveAutomationMode(context, mode)
+          if (mode != AutomationMode.FIND_MY_ACCOUNT) {
+            batchClearJob?.cancel()
+            batchClearJob = null
+            findBatchCoordinator.cancelBatch()
+            syncFindBatchStatus()
+          }
+          scope.launch { snackbarHostState.showSnackbar("Automation mode: ${mode.label}") }
+        },
+        automationDelaySeconds = automationDelaySeconds,
+        onSelectAutomationDelay = { seconds ->
+          automationDelaySeconds = seconds
+          NumberListManager.saveAutomationDelaySeconds(context, seconds)
+          scope.launch { snackbarHostState.showSnackbar("Automation speed: ${seconds}s delay") }
+        },
+        activeWindowCount = activeWindowCount,
+        onSelectActiveWindowCount = { count ->
+          activeWindowCount = count
+          NumberListManager.saveActiveWindowCount(context, count)
+          if (isAutomationRunning) {
+            for (i in slots.indices) {
+              if (i < count) {
+                slots[i] = slots[i].copy(status = "Automating...", isRunning = true)
+              } else if (slots[i].status == "Automating...") {
+                slots[i] = slots[i].copy(status = "Standby", isRunning = false)
+              }
+            }
+          }
+          scope.launch { snackbarHostState.showSnackbar("Active windows: $count slots") }
+        },
+        accountsFound = accountsFound,
+        noAccounts = noAccounts,
+        onExportAccountsFound = { uri ->
+          NumberListManager.writeNumbersToUri(context, uri, accountsFound)
+            .onSuccess { scope.launch { snackbarHostState.showSnackbar("Exported $FILE_ACCOUNTS_FOUND successfully") } }
+            .onFailure { scope.launch { snackbarHostState.showSnackbar("Export failed: ${it.localizedMessage}") } }
+        },
+        onExportNoAccounts = { uri ->
+          NumberListManager.writeNumbersToUri(context, uri, noAccounts)
+            .onSuccess { scope.launch { snackbarHostState.showSnackbar("Exported $FILE_NO_ACCOUNTS successfully") } }
+            .onFailure { scope.launch { snackbarHostState.showSnackbar("Export failed: ${it.localizedMessage}") } }
+        },
+        onClearResults = {
+          NumberListManager.clearResults(context)
+          accountsFound = emptyList()
+          noAccounts = emptyList()
+          scope.launch { snackbarHostState.showSnackbar("Result files cleared") }
+        },
+        onRandomizeLanguage = {
+          val nextLang = LanguageManager.pickRandomNext(activeLanguage)
+          activeLanguage = nextLang
+          slotLanguages = (1..LanguageManager.TOTAL_WINDOWS).associateWith { nextLang }
+          LanguageManager.saveAllSlotLanguages(context, nextLang)
+          for (i in 1..10) {
+            val idx = i - 1
+            slots[idx] = slots[idx].copy(status = "Loading...", isRunning = true)
+            webViews[i]?.let { webView ->
+              loadUrlWithLanguage(webView, activeUrl, nextLang)
+            }
+          }
+          nextLang
+        },
+        onSetWindowLanguage = { windowId, lang ->
+          slotLanguages = slotLanguages.toMutableMap().apply { put(windowId, lang) }
+          LanguageManager.saveSlotLanguage(context, windowId, lang)
+          val idx = windowId - 1
+          if (idx in slots.indices) {
+            slots[idx] = slots[idx].copy(status = "Loading...", isRunning = true)
+          }
+          webViews[windowId]?.let { webView ->
+            loadUrlWithLanguage(webView, activeUrl, lang)
+          }
+        },
+        onApplyLanguageToAllWindows = { lang ->
+          activeLanguage = lang
+          slotLanguages = (1..LanguageManager.TOTAL_WINDOWS).associateWith { lang }
+          LanguageManager.saveAllSlotLanguages(context, lang)
+          for (i in 1..10) {
+            val idx = i - 1
+            slots[idx] = slots[idx].copy(status = "Loading...", isRunning = true)
+            webViews[i]?.let { webView ->
+              loadUrlWithLanguage(webView, activeUrl, lang)
+            }
+          }
+        },
+        isAutomationRunning = isAutomationRunning,
+        pageModeLabel = when (currentMode) {
+          PageMode.INITIAL_LITE -> "Lite (m.fb)"
+          PageMode.FB -> "FB (m.fb)"
+          PageMode.LTD -> "Ltd (m.fb)"
+          PageMode.CUSTOM -> if (activeUrl.contains("www.facebook.com")) "www.FB" else "Web"
+        },
+        onToggleStartStop = { toggleAutomation() },
+        onOpenSiteDialog = { showSiteDialog = true },
+        onQuickClear = { clearAllSessionsFast() },
+        onDismiss = { showSettingsDialog = false }
+      )
+    }
+
+    SnackbarHost(
+      hostState = snackbarHostState,
+      modifier = Modifier
+        .align(Alignment.BottomCenter)
+        .navigationBarsPadding()
+        .imePadding()
+        .padding(bottom = 12.dp)
+    )
   }
 }
 
@@ -1658,7 +1687,8 @@ fun SlotCard(
   provideWebView: () -> WebView,
   onRefresh: () -> Unit,
   onPlay: () -> Unit,
-  onExpand: () -> Unit
+  onExpand: () -> Unit,
+  isAutomationActive: Boolean = false
 ) {
   Card(
     modifier = Modifier
@@ -1677,7 +1707,7 @@ fun SlotCard(
         modifier = Modifier
           .fillMaxWidth()
           .background(Color(0xFF0F1E36))
-          .padding(horizontal = 6.dp, vertical = 4.dp),
+          .padding(horizontal = 6.dp, vertical = 2.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
       ) {
@@ -1705,12 +1735,14 @@ fun SlotCard(
 
         // Right: 3 Action Icons
         Row(
-          horizontalArrangement = Arrangement.spacedBy(2.dp),
+          horizontalArrangement = Arrangement.spacedBy(0.dp),
           verticalAlignment = Alignment.CenterVertically
         ) {
+          val showPauseIcon = isAutomationActive && slot.isRunning
           // Refresh Icon Button
           Box(
             modifier = Modifier
+              .minimumInteractiveComponentSize()
               .size(32.dp)
               .clickable(onClick = onRefresh)
               .testTag("slot_${slot.id}_refresh"),
@@ -1724,18 +1756,19 @@ fun SlotCard(
             )
           }
 
-          // Play Icon Button
+          // Play / Pause Icon Button
           Box(
             modifier = Modifier
+              .minimumInteractiveComponentSize()
               .size(32.dp)
               .clickable(onClick = onPlay)
               .testTag("slot_${slot.id}_play"),
             contentAlignment = Alignment.Center
           ) {
             Icon(
-              imageVector = Icons.Default.PlayArrow,
-              contentDescription = "Play",
-              tint = Color(0xFFFBBE24),
+              imageVector = if (showPauseIcon) Icons.Default.Pause else Icons.Default.PlayArrow,
+              contentDescription = if (showPauseIcon) "Pause" else "Play",
+              tint = if (showPauseIcon) Color(0xFF22C55E) else Color(0xFFFBBE24),
               modifier = Modifier.size(18.dp)
             )
           }
@@ -1743,6 +1776,7 @@ fun SlotCard(
           // Expand / Zoom Icon Button
           Box(
             modifier = Modifier
+              .minimumInteractiveComponentSize()
               .size(32.dp)
               .clickable(onClick = onExpand)
               .testTag("slot_${slot.id}_search"),

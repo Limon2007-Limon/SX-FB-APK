@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Tune
@@ -31,7 +32,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -60,6 +60,33 @@ internal val SettingsDisplayFont = FontFamily(
 internal val SettingsButtonFont = FontFamily(
   Font(R.font.outfit, FontWeight.Bold)
 )
+
+// Palette tokens matching the floating Control Settings window + bright white inner surface
+internal val DarkOuterSurface = Color(0xFF0A1120)
+internal val DarkOuterCard = Color(0xFF10192D)
+internal val DarkOuterBorder = Color(0xFF1E293B)
+internal val LightCanvasBg = Color(0xFFF8FAFC)
+internal val LightCardBorder = Color(0xFFE2E8F0)
+internal val LightInkPrimary = Color(0xFF0F172A)
+internal val LightInkSecondary = Color(0xFF475569)
+internal val LightInkMuted = Color(0xFF64748B)
+internal val AccentBlue = Color(0xFF2563EB)
+internal val AccentEmerald = Color(0xFF059669)
+internal val AccentRose = Color(0xFFE11D48)
+
+internal enum class ControlMainTab(val tag: String) {
+  SETTINGS("settings"),
+  NUMBERS("numbers"),
+  RESULTS("results"),
+  ACCOUNT("account")
+}
+
+internal enum class SettingsSubTab(val label: String, val tag: String) {
+  MODE("Mode", "mode"),
+  WINDOWS("Windows", "windows"),
+  PROXY("Proxy", "proxy"),
+  PASSWORD("Password", "password")
+}
 
 internal fun validateNewPassword(newPassword: String, confirmPassword: String): String? {
   if (newPassword.length < 6) {
@@ -103,17 +130,155 @@ private suspend fun updateAccountPassword(newPassword: String): Result<String> {
 }
 
 @Composable
-internal fun SettingsSectionCard(
+internal fun ControlMainTabPill(
+  label: String,
+  selected: Boolean,
+  testTag: String,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier
+) {
+  Surface(
+    color = if (selected) Color(0xFF132544) else Color(0xFF0E1729),
+    shape = RoundedCornerShape(12.dp),
+    border = BorderStroke(
+      width = if (selected) 1.5.dp else 1.dp,
+      color = if (selected) Color(0xFF38BDF8) else Color(0xFF23324D)
+    ),
+    modifier = modifier
+      .heightIn(min = 48.dp)
+      .clip(RoundedCornerShape(12.dp))
+      .clickable(onClick = onClick)
+      .testTag(testTag)
+  ) {
+    Box(
+      contentAlignment = Alignment.Center,
+      modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)
+    ) {
+      Text(
+        text = label,
+        color = if (selected) Color.White else Color(0xFF94A3B8),
+        fontFamily = SettingsButtonFont,
+        fontSize = 12.sp,
+        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+      )
+    }
+  }
+}
+
+@Composable
+internal fun DarkQuickBadge(
+  text: String,
+  textColor: Color,
+  containerColor: Color,
+  borderColor: Color,
+  testTag: String? = null,
+  onClick: (() -> Unit)? = null
+) {
+  val baseModifier = Modifier
+    .heightIn(min = if (onClick != null) 48.dp else 30.dp)
+    .clip(RoundedCornerShape(10.dp))
+    .let { m -> if (onClick != null) m.clickable(onClick = onClick) else m }
+    .let { m -> if (testTag != null) m.testTag(testTag) else m }
+
+  Surface(
+    color = containerColor,
+    shape = RoundedCornerShape(10.dp),
+    border = BorderStroke(1.dp, borderColor),
+    modifier = baseModifier
+  ) {
+    Box(
+      contentAlignment = Alignment.Center,
+      modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+    ) {
+      Text(
+        text = text,
+        color = textColor,
+        fontFamily = SettingsDisplayFont,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.Bold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+      )
+    }
+  }
+}
+
+@Composable
+internal fun LightSummaryChip(
+  text: String,
+  textColor: Color,
+  containerColor: Color,
+  borderColor: Color
+) {
+  Surface(
+    color = containerColor,
+    shape = RoundedCornerShape(10.dp),
+    border = BorderStroke(1.dp, borderColor)
+  ) {
+    Text(
+      text = text,
+      color = textColor,
+      fontFamily = SettingsButtonFont,
+      fontSize = 12.sp,
+      fontWeight = FontWeight.SemiBold,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+      modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+    )
+  }
+}
+
+@Composable
+internal fun LightInfoBanner(
+  text: String,
+  modifier: Modifier = Modifier
+) {
+  Surface(
+    color = Color(0xFFEFF6FF),
+    shape = RoundedCornerShape(14.dp),
+    border = BorderStroke(1.dp, Color(0xFFBFDBFE)),
+    modifier = modifier.fillMaxWidth()
+  ) {
+    Row(
+      modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+      Icon(
+        imageVector = Icons.Default.Info,
+        contentDescription = null,
+        tint = AccentBlue,
+        modifier = Modifier.size(20.dp)
+      )
+      Text(
+        text = text,
+        color = Color(0xFF1E3A8A),
+        fontSize = 12.sp,
+        lineHeight = 17.sp,
+        modifier = Modifier.weight(1f)
+      )
+    }
+  }
+}
+
+@Composable
+internal fun LightSectionCard(
   title: String,
-  accentColor: Color,
+  subtitle: String? = null,
+  icon: ImageVector? = null,
+  iconTint: Color = AccentBlue,
+  iconBg: Color = Color(0xFFDBEAFE),
   modifier: Modifier = Modifier,
+  headerAction: (@Composable () -> Unit)? = null,
   content: @Composable ColumnScope.() -> Unit
 ) {
   Surface(
-    color = Color(0xFF0F1E36).copy(alpha = 0.94f),
+    color = Color.White,
     shape = RoundedCornerShape(18.dp),
-    border = BorderStroke(1.dp, accentColor.copy(alpha = 0.35f)),
-    shadowElevation = 6.dp,
+    border = BorderStroke(1.dp, LightCardBorder),
+    shadowElevation = 2.dp,
     modifier = modifier.fillMaxWidth()
   ) {
     Column(
@@ -123,26 +288,121 @@ internal fun SettingsSectionCard(
       verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
       Row(
+        modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
       ) {
-        Box(
-          modifier = Modifier
-            .width(4.dp)
-            .height(16.dp)
-            .clip(RoundedCornerShape(2.dp))
-            .background(accentColor)
-        )
-        Text(
-          text = title.uppercase(),
-          color = accentColor,
-          fontFamily = SettingsDisplayFont,
-          fontSize = 12.sp,
-          fontWeight = FontWeight.Bold,
-          letterSpacing = 1.4.sp
-        )
+        if (icon != null) {
+          Box(
+            modifier = Modifier
+              .size(38.dp)
+              .clip(RoundedCornerShape(12.dp))
+              .background(iconBg),
+            contentAlignment = Alignment.Center
+          ) {
+            Icon(
+              imageVector = icon,
+              contentDescription = null,
+              tint = iconTint,
+              modifier = Modifier.size(20.dp)
+            )
+          }
+        }
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = title,
+            color = LightInkPrimary,
+            fontFamily = SettingsDisplayFont,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+          )
+          if (!subtitle.isNullOrBlank()) {
+            Text(
+              text = subtitle,
+              color = LightInkMuted,
+              fontSize = 12.sp,
+              lineHeight = 16.sp,
+              maxLines = 2,
+              overflow = TextOverflow.Ellipsis
+            )
+          }
+        }
+        if (headerAction != null) {
+          headerAction()
+        }
       }
       content()
+    }
+  }
+}
+
+@Composable
+internal fun LightCheckModeCard(
+  title: String,
+  subtitle: String,
+  isSelected: Boolean,
+  activeColor: Color,
+  icon: ImageVector,
+  testTag: String,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier
+) {
+  val bg = if (isSelected) activeColor.copy(alpha = 0.08f) else Color(0xFFF8FAFC)
+  val border = if (isSelected) activeColor else LightCardBorder
+  Surface(
+    color = bg,
+    shape = RoundedCornerShape(14.dp),
+    border = BorderStroke(if (isSelected) 1.75.dp else 1.dp, border),
+    modifier = modifier
+      .heightIn(min = 96.dp)
+      .clip(RoundedCornerShape(14.dp))
+      .clickable(onClick = onClick)
+      .testTag(testTag)
+  ) {
+    Column(
+      modifier = Modifier.padding(12.dp),
+      verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+      ) {
+        Icon(
+          imageVector = icon,
+          contentDescription = null,
+          tint = if (isSelected) activeColor else LightInkSecondary,
+          modifier = Modifier.size(18.dp)
+        )
+        Text(
+          text = title,
+          color = if (isSelected) activeColor else LightInkPrimary,
+          fontFamily = SettingsDisplayFont,
+          fontSize = 13.sp,
+          fontWeight = FontWeight.Bold,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.weight(1f)
+        )
+        if (isSelected) {
+          Icon(
+            imageVector = Icons.Default.CheckCircle,
+            contentDescription = "Active",
+            tint = activeColor,
+            modifier = Modifier.size(18.dp)
+          )
+        }
+      }
+      Text(
+        text = subtitle,
+        color = LightInkMuted,
+        fontSize = 11.sp,
+        lineHeight = 15.sp,
+        maxLines = 3,
+        overflow = TextOverflow.Ellipsis
+      )
     }
   }
 }
@@ -166,21 +426,15 @@ internal fun GradientSettingsButton(
   Box(
     modifier = modifier
       .fillMaxWidth()
-      .heightIn(min = 56.dp)
-      .shadow(
-        elevation = if (enabled) 8.dp else 0.dp,
-        shape = RoundedCornerShape(15.dp),
-        ambientColor = borderColor.copy(alpha = 0.35f),
-        spotColor = borderColor.copy(alpha = 0.35f)
-      )
-      .clip(RoundedCornerShape(15.dp))
+      .heightIn(min = 54.dp)
+      .clip(RoundedCornerShape(14.dp))
       .background(
         brush = Brush.horizontalGradient(gradientColors.map { it.copy(alpha = alpha) })
       )
       .border(
-        width = 1.25.dp,
+        width = 1.dp,
         color = borderColor.copy(alpha = if (enabled) 0.85f else 0.35f),
-        shape = RoundedCornerShape(15.dp)
+        shape = RoundedCornerShape(14.dp)
       )
       .clickable(enabled = enabled, onClick = onClick)
       .padding(horizontal = 14.dp, vertical = 10.dp)
@@ -194,16 +448,16 @@ internal fun GradientSettingsButton(
     ) {
       Box(
         modifier = Modifier
-          .size(36.dp)
+          .size(34.dp)
           .clip(CircleShape)
-          .background(Color.White.copy(alpha = 0.16f)),
+          .background(Color.White.copy(alpha = 0.2f)),
         contentAlignment = Alignment.Center
       ) {
         Icon(
           imageVector = icon,
           contentDescription = text,
           tint = contentColor,
-          modifier = Modifier.size(20.dp)
+          modifier = Modifier.size(19.dp)
         )
       }
 
@@ -212,16 +466,16 @@ internal fun GradientSettingsButton(
           text = text,
           color = contentColor,
           fontFamily = SettingsButtonFont,
-          fontSize = 15.sp,
+          fontSize = 14.sp,
           fontWeight = FontWeight.Bold,
-          letterSpacing = 0.6.sp,
+          letterSpacing = 0.3.sp,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis
         )
         if (!subtitle.isNullOrBlank()) {
           Text(
             text = subtitle,
-            color = contentColor.copy(alpha = 0.82f),
+            color = contentColor.copy(alpha = 0.86f),
             fontSize = 11.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -231,7 +485,7 @@ internal fun GradientSettingsButton(
 
       if (!badgeText.isNullOrBlank()) {
         Surface(
-          color = Color.Black.copy(alpha = 0.28f),
+          color = Color.Black.copy(alpha = 0.24f),
           shape = RoundedCornerShape(20.dp),
           border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f))
         ) {
@@ -239,9 +493,9 @@ internal fun GradientSettingsButton(
             text = badgeText,
             color = contentColor,
             fontFamily = SettingsDisplayFont,
-            fontSize = 11.sp,
+            fontSize = 10.sp,
             fontWeight = FontWeight.Bold,
-            letterSpacing = 0.6.sp,
+            letterSpacing = 0.5.sp,
             modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
           )
         }
@@ -252,7 +506,7 @@ internal fun GradientSettingsButton(
           imageVector = trailingIcon,
           contentDescription = null,
           tint = contentColor,
-          modifier = Modifier.size(22.dp)
+          modifier = Modifier.size(20.dp)
         )
       }
     }
@@ -263,293 +517,301 @@ internal fun GradientSettingsButton(
 internal fun SetPasswordSection(
   fieldColors: TextFieldColors,
   automationPassword: String = "",
+  newPassword: String = "",
+  onNewPasswordChange: ((String) -> Unit)? = null,
+  confirmPassword: String = "",
+  onConfirmPasswordChange: ((String) -> Unit)? = null,
+  statusMessage: String? = null,
+  onStatusMessageChange: ((String?) -> Unit)? = null,
+  errorMessage: String? = null,
+  onErrorMessageChange: ((String?) -> Unit)? = null,
   onSaveAutomationPassword: (String) -> Unit = {},
   onSetPasswordOverride: (suspend (String) -> Result<String>)? = null
 ) {
   val scope = rememberCoroutineScope()
-  var expanded by remember { mutableStateOf(false) }
-  var newPassword by remember { mutableStateOf("") }
-  var confirmPassword by remember { mutableStateOf("") }
+  var localNewPassword by remember { mutableStateOf(newPassword) }
+  var localConfirmPassword by remember { mutableStateOf(confirmPassword) }
+  var localStatusMessage by remember { mutableStateOf(statusMessage) }
+  var localErrorMessage by remember { mutableStateOf(errorMessage) }
+
+  val effectiveNewPassword = if (onNewPasswordChange != null) newPassword else localNewPassword
+  val effectiveConfirmPassword = if (onConfirmPasswordChange != null) confirmPassword else localConfirmPassword
+  val effectiveStatusMessage = if (onStatusMessageChange != null) statusMessage else localStatusMessage
+  val effectiveErrorMessage = if (onErrorMessageChange != null) errorMessage else localErrorMessage
+
+  fun setNewPwd(v: String) {
+    if (onNewPasswordChange != null) onNewPasswordChange(v) else localNewPassword = v
+  }
+  fun setConfirmPwd(v: String) {
+    if (onConfirmPasswordChange != null) onConfirmPasswordChange(v) else localConfirmPassword = v
+  }
+  fun setStatus(v: String?) {
+    if (onStatusMessageChange != null) onStatusMessageChange(v) else localStatusMessage = v
+  }
+  fun setError(v: String?) {
+    if (onErrorMessageChange != null) onErrorMessageChange(v) else localErrorMessage = v
+  }
+
+  var showPasswordForm by remember { mutableStateOf(true) }
   var showNewPassword by remember { mutableStateOf(false) }
   var showConfirmPassword by remember { mutableStateOf(false) }
   var showCurrentPassword by remember { mutableStateOf(false) }
   var isSaving by remember { mutableStateOf(false) }
-  var statusMessage by remember { mutableStateOf<String?>(null) }
-  var errorMessage by remember { mutableStateOf<String?>(null) }
 
   val hasPassword = automationPassword.isNotBlank()
 
-  SettingsSectionCard(
-    title = "Account Security",
-    accentColor = Color(0xFFC084FC)
-  ) {
-    GradientSettingsButton(
-      text = "Set Password",
-      subtitle = if (hasPassword) {
-        "Password: $automationPassword • Tap to view/change"
-      } else {
-        "No password configured (Empty) • Tap to set"
-      },
-      icon = Icons.Default.Key,
-      gradientColors = listOf(Color(0xFF5B21B6), Color(0xFF9333EA), Color(0xFFC026D3)),
-      borderColor = Color(0xFFE879F9),
-      badgeText = if (hasPassword) "SAVED" else "EMPTY",
-      trailingIcon = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-      testTag = "set_password_settings_button",
-      onClick = {
-        expanded = !expanded
-        errorMessage = null
-        statusMessage = null
+  LightSectionCard(
+    title = "Automation Password",
+    subtitle = if (hasPassword) "Used automatically across Create Account windows" else "Configure a default password (minimum 6 chars)",
+    icon = Icons.Default.Key,
+    iconTint = Color(0xFF7C3AED),
+    iconBg = Color(0xFFF3E8FF),
+    headerAction = {
+      Surface(
+        color = if (hasPassword) Color(0xFFECFDF5) else Color(0xFFFEF2F2),
+        shape = RoundedCornerShape(999.dp),
+        border = BorderStroke(1.dp, if (hasPassword) Color(0xFFA7F3D0) else Color(0xFFFECACA)),
+        modifier = Modifier
+          .heightIn(min = 48.dp)
+          .clip(RoundedCornerShape(999.dp))
+          .clickable {
+            showPasswordForm = !showPasswordForm
+            setError(null)
+          }
+          .testTag("set_password_settings_button")
+      ) {
+        Box(
+          contentAlignment = Alignment.Center,
+          modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+        ) {
+          Text(
+            text = if (hasPassword) "SAVED" else "EMPTY",
+            color = if (hasPassword) AccentEmerald else AccentRose,
+            fontFamily = SettingsDisplayFont,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold
+          )
+        }
       }
-    )
+    }
+  ) {
+    Surface(
+      color = Color(0xFFF5F3FF),
+      shape = RoundedCornerShape(12.dp),
+      border = BorderStroke(1.dp, Color(0xFFDDD6FE)),
+      modifier = Modifier
+        .fillMaxWidth()
+        .testTag("current_password_card")
+    ) {
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+      ) {
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = "Active Password",
+            color = Color(0xFF6D28D9),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold
+          )
+          Text(
+            text = if (hasPassword) {
+              if (showCurrentPassword) automationPassword else "•".repeat(automationPassword.length.coerceAtLeast(6))
+            } else {
+              "No password set by default (Empty)"
+            },
+            color = if (hasPassword) LightInkPrimary else AccentRose,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+          )
+        }
+        if (hasPassword) {
+          IconButton(
+            onClick = { showCurrentPassword = !showCurrentPassword },
+            modifier = Modifier.testTag("toggle_view_current_password")
+          ) {
+            Icon(
+              imageVector = if (showCurrentPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+              contentDescription = if (showCurrentPassword) "Hide Password" else "View Password",
+              tint = Color(0xFF7C3AED),
+              modifier = Modifier.size(20.dp)
+            )
+          }
+        }
+      }
+    }
 
     AnimatedVisibility(
-      visible = expanded,
+      visible = showPasswordForm,
       enter = fadeIn() + expandVertically(),
       exit = fadeOut() + shrinkVertically()
     ) {
-      Surface(
-        color = Color(0xFF0A1020),
-        shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, Color(0xFF7E22CE).copy(alpha = 0.6f)),
-        modifier = Modifier.fillMaxWidth()
+      Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
       ) {
-        Column(
+        OutlinedTextField(
+          value = effectiveNewPassword,
+          onValueChange = {
+            setNewPwd(it)
+            if (effectiveErrorMessage != null) setError(null)
+            if (effectiveStatusMessage != null) setStatus(null)
+          },
+          label = { Text("New Password", color = Color(0xFF5B21B6)) },
+          leadingIcon = {
+            Icon(
+              imageVector = Icons.Default.Lock,
+              contentDescription = "New Password",
+              tint = Color(0xFF7C3AED)
+            )
+          },
+          trailingIcon = {
+            IconButton(onClick = { showNewPassword = !showNewPassword }) {
+              Icon(
+                imageVector = if (showNewPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                contentDescription = if (showNewPassword) "Hide Password" else "Show Password",
+                tint = LightInkMuted
+              )
+            }
+          },
+          singleLine = true,
+          visualTransformation = if (showNewPassword) VisualTransformation.None else PasswordVisualTransformation(),
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+          colors = fieldColors,
+          shape = RoundedCornerShape(12.dp),
           modifier = Modifier
             .fillMaxWidth()
-            .padding(12.dp),
-          verticalArrangement = Arrangement.spacedBy(10.dp)
+            .testTag("new_password_input")
+        )
+
+        OutlinedTextField(
+          value = effectiveConfirmPassword,
+          onValueChange = {
+            setConfirmPwd(it)
+            if (effectiveErrorMessage != null) setError(null)
+            if (effectiveStatusMessage != null) setStatus(null)
+          },
+          label = { Text("Confirm Password", color = Color(0xFF5B21B6)) },
+          leadingIcon = {
+            Icon(
+              imageVector = Icons.Default.Lock,
+              contentDescription = "Confirm Password",
+              tint = Color(0xFF7C3AED)
+            )
+          },
+          trailingIcon = {
+            IconButton(onClick = { showConfirmPassword = !showConfirmPassword }) {
+              Icon(
+                imageVector = if (showConfirmPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                contentDescription = if (showConfirmPassword) "Hide Password" else "Show Password",
+                tint = LightInkMuted
+              )
+            }
+          },
+          singleLine = true,
+          visualTransformation = if (showConfirmPassword) VisualTransformation.None else PasswordVisualTransformation(),
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+          colors = fieldColors,
+          shape = RoundedCornerShape(12.dp),
+          modifier = Modifier
+            .fillMaxWidth()
+            .testTag("confirm_password_input")
+        )
+
+        effectiveStatusMessage?.let { successText ->
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+          ) {
+            Icon(
+              imageVector = Icons.Default.CheckCircle,
+              contentDescription = null,
+              tint = AccentEmerald,
+              modifier = Modifier.size(16.dp)
+            )
+            Text(text = successText, color = AccentEmerald, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+          }
+        }
+
+        effectiveErrorMessage?.let { errorText ->
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+          ) {
+            Icon(
+              imageVector = Icons.Default.ErrorOutline,
+              contentDescription = null,
+              tint = AccentRose,
+              modifier = Modifier.size(16.dp)
+            )
+            Text(text = errorText, color = AccentRose, fontSize = 12.sp)
+          }
+        }
+
+        Button(
+          onClick = {
+            val validationError = validateNewPassword(effectiveNewPassword, effectiveConfirmPassword)
+            if (validationError != null) {
+              setError(validationError)
+              setStatus(null)
+              return@Button
+            }
+            val pwdToSave = effectiveNewPassword
+            isSaving = true
+            setError(null)
+            setStatus(null)
+            scope.launch {
+              onSaveAutomationPassword(pwdToSave)
+              val result = onSetPasswordOverride?.invoke(pwdToSave)
+                ?: updateAccountPassword(pwdToSave)
+              isSaving = false
+              result.onSuccess {
+                setStatus("Password successfully set: $pwdToSave")
+                setError(null)
+                setNewPwd("")
+                setConfirmPwd("")
+              }.onFailure { err ->
+                setStatus("Automation password saved: $pwdToSave")
+                val reason = err.message?.takeIf { it.isNotBlank() }
+                setError(
+                  if (reason != null) "Account login password unchanged: $reason"
+                  else "Account login password could not be updated."
+                )
+                setNewPwd("")
+                setConfirmPwd("")
+              }
+            }
+          },
+          enabled = !isSaving,
+          colors = ButtonDefaults.buttonColors(
+            containerColor = Color(0xFF7C3AED),
+            contentColor = Color.White
+          ),
+          shape = RoundedCornerShape(12.dp),
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .testTag("save_password_button")
         ) {
-          // Current Password Preview Card
-          Surface(
-            color = Color(0xFF1E1B4B),
-            shape = RoundedCornerShape(10.dp),
-            border = BorderStroke(1.dp, Color(0xFFA855F7).copy(alpha = 0.5f)),
-            modifier = Modifier.fillMaxWidth().testTag("current_password_card")
-          ) {
-            Row(
-              modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-              Column(modifier = Modifier.weight(1f)) {
-                Text(
-                  text = "Active Password:",
-                  color = Color(0xFFDDD6FE),
-                  fontSize = 11.sp,
-                  fontWeight = FontWeight.Medium
-                )
-                Text(
-                  text = if (hasPassword) {
-                    if (showCurrentPassword) automationPassword else "•".repeat(automationPassword.length.coerceAtLeast(6))
-                  } else {
-                    "No password set by default (Empty)"
-                  },
-                  color = if (hasPassword) Color.White else Color(0xFFFCA5A5),
-                  fontSize = 14.sp,
-                  fontWeight = FontWeight.Bold,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis
-                )
-              }
-              if (hasPassword) {
-                IconButton(
-                  onClick = { showCurrentPassword = !showCurrentPassword },
-                  modifier = Modifier.testTag("toggle_view_current_password")
-                ) {
-                  Icon(
-                    imageVector = if (showCurrentPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                    contentDescription = if (showCurrentPassword) "Hide Password" else "View Password",
-                    tint = Color(0xFFC084FC)
-                  )
-                }
-              }
-            }
-          }
-
-          Text(
-            text = "Enter a password (minimum 6 characters). This password will be used automatically across all 10 windows until changed.",
-            color = Color(0xFFCBD5E1),
-            fontSize = 12.sp,
-            lineHeight = 16.sp
-          )
-
-          OutlinedTextField(
-            value = newPassword,
-            onValueChange = {
-              newPassword = it
-              if (errorMessage != null) errorMessage = null
-              if (statusMessage != null) statusMessage = null
-            },
-            label = { Text("New Password", color = Color(0xFFC4B5FD)) },
-            leadingIcon = {
-              Icon(
-                imageVector = Icons.Default.Lock,
-                contentDescription = "New Password",
-                tint = Color(0xFFC084FC)
-              )
-            },
-            trailingIcon = {
-              IconButton(onClick = { showNewPassword = !showNewPassword }) {
-                Icon(
-                  imageVector = if (showNewPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                  contentDescription = if (showNewPassword) "Hide Password" else "Show Password",
-                  tint = Color(0xFF94A3B8)
-                )
-              }
-            },
-            singleLine = true,
-            visualTransformation = if (showNewPassword) VisualTransformation.None else PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            colors = fieldColors,
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier
-              .fillMaxWidth()
-              .testTag("new_password_input")
-          )
-
-          OutlinedTextField(
-            value = confirmPassword,
-            onValueChange = {
-              confirmPassword = it
-              if (errorMessage != null) errorMessage = null
-              if (statusMessage != null) statusMessage = null
-            },
-            label = { Text("Confirm Password", color = Color(0xFFC4B5FD)) },
-            leadingIcon = {
-              Icon(
-                imageVector = Icons.Default.Lock,
-                contentDescription = "Confirm Password",
-                tint = Color(0xFFC084FC)
-              )
-            },
-            trailingIcon = {
-              IconButton(onClick = { showConfirmPassword = !showConfirmPassword }) {
-                Icon(
-                  imageVector = if (showConfirmPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                  contentDescription = if (showConfirmPassword) "Hide Password" else "Show Password",
-                  tint = Color(0xFF94A3B8)
-                )
-              }
-            },
-            singleLine = true,
-            visualTransformation = if (showConfirmPassword) VisualTransformation.None else PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            colors = fieldColors,
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier
-              .fillMaxWidth()
-              .testTag("confirm_password_input")
-          )
-
-          errorMessage?.let { errorText ->
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-              Icon(
-                imageVector = Icons.Default.ErrorOutline,
-                contentDescription = null,
-                tint = Color(0xFFFCA5A5),
-                modifier = Modifier.size(16.dp)
-              )
-              Text(
-                text = errorText,
-                color = Color(0xFFFCA5A5),
-                fontSize = 12.sp
-              )
-            }
-          }
-
-          statusMessage?.let { successText ->
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-              Icon(
-                imageVector = Icons.Default.CheckCircle,
-                contentDescription = null,
-                tint = Color(0xFF86EFAC),
-                modifier = Modifier.size(16.dp)
-              )
-              Text(
-                text = successText,
-                color = Color(0xFF86EFAC),
-                fontSize = 12.sp
-              )
-            }
-          }
-
-          Button(
-            onClick = {
-              val validationError = validateNewPassword(newPassword, confirmPassword)
-              if (validationError != null) {
-                errorMessage = validationError
-                statusMessage = null
-                return@Button
-              }
-              isSaving = true
-              errorMessage = null
-              statusMessage = null
-              scope.launch {
-                onSaveAutomationPassword(newPassword)
-                val result = onSetPasswordOverride?.invoke(newPassword)
-                  ?: updateAccountPassword(newPassword)
-                isSaving = false
-                result.onSuccess { msg ->
-                  statusMessage = "Password successfully set: $newPassword"
-                  newPassword = ""
-                  confirmPassword = ""
-                }.onFailure { err ->
-                  statusMessage = "Automation password set: $newPassword"
-                  newPassword = ""
-                  confirmPassword = ""
-                }
-              }
-            },
-            enabled = !isSaving,
-            colors = ButtonDefaults.buttonColors(
-              containerColor = Color.Transparent,
-              contentColor = Color.White,
-              disabledContainerColor = Color.Transparent
-            ),
-            contentPadding = PaddingValues(0.dp),
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier
-              .fillMaxWidth()
-              .height(50.dp)
-              .testTag("save_password_button")
-          ) {
-            Box(
-              modifier = Modifier
-                .fillMaxSize()
-                .clip(RoundedCornerShape(12.dp))
-                .background(
-                  Brush.horizontalGradient(
-                    listOf(Color(0xFF7C3AED), Color(0xFFDB2777))
-                  )
-                ),
-              contentAlignment = Alignment.Center
-            ) {
-              if (isSaving) {
-                CircularProgressIndicator(
-                  color = Color.White,
-                  strokeWidth = 2.dp,
-                  modifier = Modifier.size(20.dp)
-                )
-              } else {
-                Text(
-                  text = "SAVE PASSWORD",
-                  color = Color.White,
-                  fontFamily = SettingsButtonFont,
-                  fontSize = 14.sp,
-                  fontWeight = FontWeight.Bold,
-                  letterSpacing = 1.sp
-                )
-              }
-            }
+          if (isSaving) {
+            CircularProgressIndicator(
+              color = Color.White,
+              strokeWidth = 2.dp,
+              modifier = Modifier.size(18.dp)
+            )
+          } else {
+            Text(
+              text = "SAVE PASSWORD",
+              fontFamily = SettingsButtonFont,
+              fontSize = 13.sp,
+              fontWeight = FontWeight.Bold,
+              letterSpacing = 0.8.sp
+            )
           }
         }
       }
@@ -563,13 +825,19 @@ internal fun ManualWindowLanguageSection(
   defaultLanguage: AppLanguage,
   fieldColors: TextFieldColors,
   onSetWindowLanguage: (Int, AppLanguage) -> Unit,
-  onApplyLanguageToAllWindows: (AppLanguage) -> Unit
+  onApplyLanguageToAllWindows: (AppLanguage) -> Unit,
+  selectedWindow: Int = 1,
+  onSelectWindow: ((Int) -> Unit)? = null
 ) {
-  var expanded by remember { mutableStateOf(false) }
-  var selectedWindow by remember { mutableStateOf(1) }
-  val currentSlotLang = slotLanguages[selectedWindow] ?: defaultLanguage
+  var expanded by remember { mutableStateOf(true) }
+  var localSelectedWindow by remember { mutableStateOf(selectedWindow) }
+  val activeSelectedWindow = if (onSelectWindow != null) selectedWindow else localSelectedWindow
+  fun updateSelectedWindow(id: Int) {
+    if (onSelectWindow != null) onSelectWindow(id) else localSelectedWindow = id
+  }
+  val currentSlotLang = slotLanguages[activeSelectedWindow] ?: defaultLanguage
 
-  var languageInput by remember(selectedWindow, currentSlotLang.shortCode) {
+  var languageInput by remember(activeSelectedWindow, currentSlotLang.shortCode) {
     mutableStateOf(currentSlotLang.shortCode)
   }
   var statusMessage by remember { mutableStateOf<String?>(null) }
@@ -604,7 +872,7 @@ internal fun ManualWindowLanguageSection(
             statusMessage = "All 10 windows (#1–#10) set to ${confirmLang.name} (${confirmLang.shortCode})"
           },
           colors = ButtonDefaults.buttonColors(
-            containerColor = Color(0xFF059669),
+            containerColor = AccentEmerald,
             contentColor = Color.White
           ),
           modifier = Modifier.testTag("manual_lang_confirm_yes_button")
@@ -625,12 +893,12 @@ internal fun ManualWindowLanguageSection(
   }
 
   GradientSettingsButton(
-    text = "Window Language",
-    subtitle = "Manual per-window (#1–#10) • Window #$selectedWindow: ${currentSlotLang.shortCode}",
+    text = "Window Language (#1–#10)",
+    subtitle = "Window #$activeSelectedWindow: ${currentSlotLang.name} (${currentSlotLang.shortCode})",
     icon = Icons.Default.Tune,
-    gradientColors = listOf(Color(0xFF155E75), Color(0xFF0E7490), Color(0xFF0284C7)),
+    gradientColors = listOf(Color(0xFF0369A1), Color(0xFF0284C7)),
     borderColor = Color(0xFF38BDF8),
-    badgeText = "#$selectedWindow ${currentSlotLang.shortCode}",
+    badgeText = "#$activeSelectedWindow ${currentSlotLang.shortCode}",
     trailingIcon = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
     testTag = "manual_window_lang_button",
     onClick = {
@@ -645,9 +913,9 @@ internal fun ManualWindowLanguageSection(
     exit = fadeOut() + shrinkVertically()
   ) {
     Surface(
-      color = Color(0xFF0A1020),
+      color = Color(0xFFF8FAFC),
       shape = RoundedCornerShape(14.dp),
-      border = BorderStroke(1.dp, Color(0xFF0284C7).copy(alpha = 0.55f)),
+      border = BorderStroke(1.dp, LightCardBorder),
       modifier = Modifier.fillMaxWidth()
     ) {
       Column(
@@ -657,12 +925,12 @@ internal fun ManualWindowLanguageSection(
         verticalArrangement = Arrangement.spacedBy(10.dp)
       ) {
         Text(
-          text = "SELECT WINDOW NUMBER (#1 – #10)",
-          color = Color(0xFF7DD3FC),
+          text = "SELECT WINDOW (#1 – #10)",
+          color = AccentBlue,
           fontFamily = SettingsDisplayFont,
           fontSize = 11.sp,
           fontWeight = FontWeight.Bold,
-          letterSpacing = 1.sp
+          letterSpacing = 0.8.sp
         )
 
         val windowRows = (1..LanguageManager.TOTAL_WINDOWS).toList().chunked(5)
@@ -673,27 +941,21 @@ internal fun ManualWindowLanguageSection(
               horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
               rowIds.forEach { windowId ->
-                val isSelected = windowId == selectedWindow
+                val isSelected = windowId == activeSelectedWindow
                 val winLang = slotLanguages[windowId] ?: defaultLanguage
                 Box(
                   modifier = Modifier
                     .weight(1f)
                     .height(48.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(
-                      if (isSelected) {
-                        Brush.horizontalGradient(listOf(Color(0xFF0284C7), Color(0xFF2563EB)))
-                      } else {
-                        Brush.horizontalGradient(listOf(Color(0xFF142138), Color(0xFF1B2B47)))
-                      }
-                    )
+                    .background(if (isSelected) AccentBlue else Color.White)
                     .border(
                       width = if (isSelected) 1.5.dp else 1.dp,
-                      color = if (isSelected) Color(0xFF7DD3FC) else Color(0xFF334155),
+                      color = if (isSelected) Color(0xFF1D4ED8) else LightCardBorder,
                       shape = RoundedCornerShape(10.dp)
                     )
                     .clickable {
-                      selectedWindow = windowId
+                      updateSelectedWindow(windowId)
                       errorMessage = null
                       statusMessage = null
                     }
@@ -703,7 +965,7 @@ internal fun ManualWindowLanguageSection(
                   Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                       text = "#$windowId",
-                      color = Color.White,
+                      color = if (isSelected) Color.White else LightInkPrimary,
                       fontFamily = SettingsButtonFont,
                       fontSize = 12.sp,
                       fontWeight = FontWeight.Bold,
@@ -711,7 +973,7 @@ internal fun ManualWindowLanguageSection(
                     )
                     Text(
                       text = winLang.shortCode,
-                      color = if (isSelected) Color(0xFFE0F2FE) else Color(0xFF94A3B8),
+                      color = if (isSelected) Color(0xFFDBEAFE) else LightInkMuted,
                       fontSize = 10.sp,
                       fontWeight = FontWeight.SemiBold,
                       maxLines = 1
@@ -724,8 +986,8 @@ internal fun ManualWindowLanguageSection(
         }
 
         Text(
-          text = "Window #$selectedWindow • Active: ${currentSlotLang.name} (${currentSlotLang.shortCode})",
-          color = Color(0xFFCBD5E1),
+          text = "Window #$activeSelectedWindow • Active: ${currentSlotLang.name} (${currentSlotLang.shortCode})",
+          color = LightInkSecondary,
           fontSize = 12.sp,
           fontWeight = FontWeight.Medium
         )
@@ -737,8 +999,8 @@ internal fun ManualWindowLanguageSection(
             if (errorMessage != null) errorMessage = null
             if (statusMessage != null) statusMessage = null
           },
-          label = { Text("Language Name or Code", color = Color(0xFF7DD3FC)) },
-          placeholder = { Text("EN, BN, Bengali, Arabic, fr", color = Color(0xFF64748B)) },
+          label = { Text("Language Name or Code", color = AccentBlue) },
+          placeholder = { Text("EN, BN, Bengali, Arabic, fr", color = LightInkMuted) },
           singleLine = true,
           colors = fieldColors,
           shape = RoundedCornerShape(12.dp),
@@ -755,12 +1017,9 @@ internal fun ManualWindowLanguageSection(
             val isChosen = lang.shortCode.equals(languageInput.trim(), ignoreCase = true) ||
               lang.name.equals(languageInput.trim(), ignoreCase = true)
             Surface(
-              color = if (isChosen) Color(0xFF0284C7) else Color(0xFF162744),
+              color = if (isChosen) AccentBlue else Color.White,
               shape = RoundedCornerShape(10.dp),
-              border = BorderStroke(
-                width = 1.dp,
-                color = if (isChosen) Color(0xFF7DD3FC) else Color(0xFF334155)
-              ),
+              border = BorderStroke(1.dp, if (isChosen) AccentBlue else LightCardBorder),
               modifier = Modifier
                 .heightIn(min = 48.dp)
                 .clip(RoundedCornerShape(10.dp))
@@ -777,14 +1036,14 @@ internal fun ManualWindowLanguageSection(
               ) {
                 Text(
                   text = lang.shortCode,
-                  color = Color.White,
+                  color = if (isChosen) Color.White else LightInkPrimary,
                   fontFamily = SettingsButtonFont,
                   fontSize = 12.sp,
                   fontWeight = FontWeight.Bold
                 )
                 Text(
                   text = lang.name,
-                  color = Color(0xFFCBD5E1),
+                  color = if (isChosen) Color(0xFFDBEAFE) else LightInkMuted,
                   fontSize = 11.sp,
                   maxLines = 1
                 )
@@ -801,10 +1060,10 @@ internal fun ManualWindowLanguageSection(
             Icon(
               imageVector = Icons.Default.ErrorOutline,
               contentDescription = null,
-              tint = Color(0xFFFCA5A5),
+              tint = AccentRose,
               modifier = Modifier.size(16.dp)
             )
-            Text(text = errorText, color = Color(0xFFFCA5A5), fontSize = 12.sp)
+            Text(text = errorText, color = AccentRose, fontSize = 12.sp)
           }
         }
 
@@ -816,10 +1075,10 @@ internal fun ManualWindowLanguageSection(
             Icon(
               imageVector = Icons.Default.CheckCircle,
               contentDescription = null,
-              tint = Color(0xFF86EFAC),
+              tint = AccentEmerald,
               modifier = Modifier.size(16.dp)
             )
-            Text(text = successText, color = Color(0xFF86EFAC), fontSize = 12.sp)
+            Text(text = successText, color = AccentEmerald, fontSize = 12.sp, fontWeight = FontWeight.Medium)
           }
         }
 
@@ -835,13 +1094,13 @@ internal fun ManualWindowLanguageSection(
                 errorMessage = "Enter a valid language name or code (e.g. EN, BN, Arabic, fr)."
                 statusMessage = null
               } else {
-                onSetWindowLanguage(selectedWindow, resolved)
+                onSetWindowLanguage(activeSelectedWindow, resolved)
                 errorMessage = null
-                statusMessage = "Window #$selectedWindow set to ${resolved.name} (${resolved.shortCode})"
+                statusMessage = "Window #$activeSelectedWindow set to ${resolved.name} (${resolved.shortCode})"
               }
             },
             colors = ButtonDefaults.buttonColors(
-              containerColor = Color(0xFF0284C7),
+              containerColor = AccentBlue,
               contentColor = Color.White
             ),
             shape = RoundedCornerShape(12.dp),
@@ -851,7 +1110,7 @@ internal fun ManualWindowLanguageSection(
               .testTag("manual_lang_apply_window_button")
           ) {
             Text(
-              text = "Set Window #$selectedWindow",
+              text = "Set Window #$activeSelectedWindow",
               fontFamily = SettingsButtonFont,
               fontSize = 13.sp,
               fontWeight = FontWeight.Bold,
@@ -872,12 +1131,12 @@ internal fun ManualWindowLanguageSection(
               }
             },
             shape = RoundedCornerShape(12.dp),
-            border = BorderStroke(1.dp, Color(0xFF34D399)),
+            border = BorderStroke(1.dp, AccentEmerald),
             colors = ButtonDefaults.outlinedButtonColors(
-              containerColor = Color(0xFF064E3B).copy(alpha = 0.5f),
-              contentColor = Color(0xFF6EE7B7)
+              containerColor = Color(0xFFECFDF5),
+              contentColor = AccentEmerald
             ),
-            contentPadding = PaddingValues(horizontal = 10.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp),
             modifier = Modifier
               .height(48.dp)
               .testTag("manual_lang_apply_all_button")
@@ -901,4 +1160,3 @@ internal fun ManualWindowLanguageSection(
     }
   }
 }
-

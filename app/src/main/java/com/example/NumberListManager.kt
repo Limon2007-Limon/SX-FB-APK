@@ -25,11 +25,12 @@ const val FILE_NO_ACCOUNTS = "facebook_no_accounts.txt"
 enum class AutomationMode(val id: String, val label: String, val description: String) {
   DEFAULT("default", "Default", "Runs smart automation on the currently loaded website"),
   FIND_MY_ACCOUNT("find_my_account", "Find My Account", "Searches if phone number has an existing account"),
-  CREATE_ACCOUNT("create_account", "Create Account", "Creates a new account with generated profile details");
+  CREATE_ACCOUNT("create_account", "Create Account", "Creates a new account with generated profile details"),
+  PC_CLONE("pc_clone", "PC CLONE", "Button only (no automation feature active)");
 
   companion object {
     fun fromId(id: String?): AutomationMode {
-      return entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: DEFAULT
+      return entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: FIND_MY_ACCOUNT
     }
   }
 }
@@ -56,8 +57,9 @@ object NumberListManager {
 
   fun loadAutomationMode(context: Context): AutomationMode {
     val prefs = context.getSharedPreferences(PREFS_NUMBERS, Context.MODE_PRIVATE)
-    val id = prefs.getString(KEY_AUTOMATION_MODE, AutomationMode.DEFAULT.id)
-    return AutomationMode.fromId(id)
+    val id = prefs.getString(KEY_AUTOMATION_MODE, AutomationMode.FIND_MY_ACCOUNT.id)
+    val loaded = AutomationMode.fromId(id)
+    return if (loaded == AutomationMode.DEFAULT) AutomationMode.FIND_MY_ACCOUNT else loaded
   }
 
   fun saveAutomationMode(context: Context, mode: AutomationMode) {
