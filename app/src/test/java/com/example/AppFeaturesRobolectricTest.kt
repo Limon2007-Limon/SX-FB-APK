@@ -234,6 +234,20 @@ class AppFeaturesRobolectricTest {
     assertTrue(script1.contains("appUpsellPatterns"))
     assertTrue(script1.contains("retryErrorPatterns"))
     assertTrue(script1.contains("use date of birth"))
+
+    val pcCloneScript = AutomationManager.buildSmartAutomationScript(0, numbers, AutomationMode.PC_CLONE)
+    assertTrue(pcCloneScript.contains("handlePcCloneLoginLandingEntry"))
+    assertTrue(pcCloneScript.contains("selectAnyAccountIfPresent"))
+    assertTrue(pcCloneScript.contains("clickTryAnotherWayIfPresent"))
+    assertTrue(pcCloneScript.contains("selectSmsDeliveryOptionIfPresent"))
+    assertTrue(pcCloneScript.contains("isCodeSentScreen"))
+    assertTrue(pcCloneScript.contains("lpTryAnotherWayKw"))
+    assertTrue(pcCloneScript.contains("lpChooseAccountKw"))
+    assertTrue(pcCloneScript.contains("lpFindEntryKw"))
+    assertTrue(AutomationLanguagePack.TRY_ANOTHER_WAY_KEYWORDS.contains("try another way"))
+    assertTrue(AutomationLanguagePack.TRY_ANOTHER_WAY_KEYWORDS.contains("অন্য উপায়ে চেষ্টা করুন"))
+    assertTrue(AutomationLanguagePack.FIND_ACCOUNT_ENTRY_KEYWORDS.contains("forgotten password"))
+    assertTrue(AutomationLanguagePack.CHOOSE_ACCOUNT_KEYWORDS.contains("choose your account"))
   }
 
   @Test
@@ -241,6 +255,9 @@ class AppFeaturesRobolectricTest {
     val context = ApplicationProvider.getApplicationContext<Context>()
     NumberListManager.saveAutomationMode(context, AutomationMode.CREATE_ACCOUNT)
     assertEquals(AutomationMode.CREATE_ACCOUNT, NumberListManager.loadAutomationMode(context))
+
+    NumberListManager.saveAutomationMode(context, AutomationMode.PC_CLONE)
+    assertEquals(AutomationMode.PC_CLONE, NumberListManager.loadAutomationMode(context))
 
     NumberListManager.addAccountFound(context, "01700000001")
     assertEquals(listOf("01700000001"), NumberListManager.loadAccountsFound(context))

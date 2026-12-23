@@ -98,6 +98,9 @@ object AutomationManager {
     val jsNamePolicyErrors = AutomationLanguagePack.toJsArray(AutomationLanguagePack.NAME_POLICY_ERROR_INDICATORS)
     val jsSmsDelivery = AutomationLanguagePack.toJsArray(AutomationLanguagePack.SMS_DELIVERY_KEYWORDS)
     val jsWhatsappDelivery = AutomationLanguagePack.toJsArray(AutomationLanguagePack.WHATSAPP_DELIVERY_KEYWORDS)
+    val jsFindEntryKw = AutomationLanguagePack.toJsArray(AutomationLanguagePack.FIND_ACCOUNT_ENTRY_KEYWORDS)
+    val jsTryAnotherWayKw = AutomationLanguagePack.toJsArray(AutomationLanguagePack.TRY_ANOTHER_WAY_KEYWORDS)
+    val jsChooseAccountKw = AutomationLanguagePack.toJsArray(AutomationLanguagePack.CHOOSE_ACCOUNT_KEYWORDS)
 
     return """
       (function() {
@@ -147,6 +150,9 @@ object AutomationManager {
           const lpNamePolicyErrors = $jsNamePolicyErrors;
           const lpSmsDelivery = $jsSmsDelivery;
           const lpWhatsappDelivery = $jsWhatsappDelivery;
+          const lpFindEntryKw = $jsFindEntryKw;
+          const lpTryAnotherWayKw = $jsTryAnotherWayKw;
+          const lpChooseAccountKw = $jsChooseAccountKw;
 
           function isShortAscii(kw) {
             return kw && kw.length <= 3 && /^[a-z0-9]+$/i.test(kw);
@@ -274,6 +280,26 @@ object AutomationManager {
               window.__sxfbLastLoggedUrl = currentUrl;
               window.__sxfbLastLoggedAt = Date.now();
               statusResult = 'Account found';
+              setTimeout(() => {
+                if (returnUrl) window.location.href = returnUrl;
+              }, 900);
+              return statusResult;
+            }
+          } else if (mode === 'pc_clone') {
+            const hasOtpInput = Boolean(document.querySelector('input[autocomplete="one-time-code"], input[inputmode="numeric"][maxlength="6"], input[inputmode="numeric"][maxlength="8"], input[name*="code"], input[name="n"]'));
+            const isCodeSentScreen = (hasOtpInput || hasAnyToken(bodyText, lpOtpWait)) && (currentUrl.includes('recover') || currentUrl.includes('checkpoint') || currentUrl.includes('code'));
+            if (isCodeSentScreen) {
+              window.__sxfbLastLoggedUrl = currentUrl;
+              window.__sxfbLastLoggedAt = Date.now();
+              statusResult = 'Account found';
+              setTimeout(() => {
+                if (returnUrl) window.location.href = returnUrl;
+              }, 1200);
+              return statusResult;
+            } else if (hasNoAccountMsg) {
+              window.__sxfbLastLoggedUrl = currentUrl;
+              window.__sxfbLastLoggedAt = Date.now();
+              statusResult = 'No account';
               setTimeout(() => {
                 if (returnUrl) window.location.href = returnUrl;
               }, 900);
@@ -660,7 +686,7 @@ object AutomationManager {
           }
 
           function selectSmsDeliveryOptionIfPresent() {
-            if (mode !== 'create_account' && mode !== 'default') return 'none';
+            if (mode !== 'create_account' && mode !== 'default' && mode !== 'pc_clone') return 'none';
 
             function isSmsOptionText(txt) {
               const t = (txt || '').replace(/\s+/g, ' ').toLowerCase().trim();
@@ -795,6 +821,157 @@ object AutomationManager {
             return 'none';
           }
 
+          function handlePcCloneLoginLandingEntry() {
+            if (mode !== 'pc_clone') return 'none';
+            if (currentUrl.includes('/login/identify') || currentUrl.includes('/recover/')) return 'none';
+
+            const allLinksAndButtons = Array.from(document.querySelectorAll('a, button, [role="button"], span, div'));
+            const entryEl = allLinksAndButtons.find(el => {
+              if (!isElementVisible(el)) return false;
+              const href = (el.getAttribute && el.getAttribute('href')) || '';
+              if (href.includes('/login/identify') || href.includes('/recover/initiate') || (href.includes('identify') && !href.includes('help'))) return true;
+              const t = getButtonText(el);
+              return t && t.length <= 48 && lpFindEntryKw.some(kw => matchesToken(t, kw));
+            });
+
+            if (entryEl) {
+              const target = promoteClickableAncestor(entryEl);
+              smartScrollIntoView(target);
+              clickElementSafely(target, 50);
+
+              const href = (target.getAttribute && target.getAttribute('href')) || (entryEl.getAttribute && entryEl.getAttribute('href')) || '';
+              if (href && (href.startsWith('http') || href.startsWith('/'))) {
+                setTimeout(() => {
+                  try {
+                    const dest = href.startsWith('/') ? (window.location.origin + href) : href;
+                    if (!window.location.href.includes('identify') && !window.location.href.includes('recover')) {
+                      window.location.href = dest;
+                    }
+                  } catch (e) {}
+                }, 300);
+              }
+
+              if (target.getBoundingClientRect && window.innerWidth > 0 && window.innerHeight > 0) {
+                const r = target.getBoundingClientRect();
+                if (r.width > 0 && r.height > 0) {
+                  const nx = Math.max(0.02, Math.min(0.98, (r.left + r.width / 2) / window.innerWidth));
+                  const ny = Math.max(0.02, Math.min(0.98, (r.top + r.height / 2) / window.innerHeight));
+                  return 'tap:' + nx.toFixed(4) + ',' + ny.toFixed(4);
+                }
+              }
+              return 'clicked';
+            }
+            return 'none';
+          }
+
+          function selectAnyAccountIfPresent() {
+            if (mode !== 'pc_clone') return 'none';
+            const accountCandidates = Array.from(document.querySelectorAll(
+              'a[href*="/recover/account"], [data-sigil*="account"], .account_item, [role="button"][data-sigil*="touchable"], li[data-sigil*="account"]'
+            )).filter(isElementVisible);
+
+            if (accountCandidates.length === 0 && hasAnyToken(bodyText, lpChooseAccountKw)) {
+              const items = Array.from(document.querySelectorAll('[role="button"], a, li, div')).filter(el => {
+                if (!isElementVisible(el)) return false;
+                const sigil = (el.getAttribute && el.getAttribute('data-sigil')) || '';
+                return sigil.includes('touchable') || (el.className && String(el.className).includes('account'));
+              });
+              if (items.length > 0) accountCandidates.push(items[0]);
+            }
+
+            if (accountCandidates.length > 0) {
+              const target = promoteClickableAncestor(accountCandidates[0]);
+              smartScrollIntoView(target);
+              clickElementSafely(target, 50);
+
+              const href = (target.getAttribute && target.getAttribute('href')) || '';
+              if (href && (href.startsWith('http') || href.startsWith('/'))) {
+                setTimeout(() => {
+                  try {
+                    const dest = href.startsWith('/') ? (window.location.origin + href) : href;
+                    window.location.href = dest;
+                  } catch (e) {}
+                }, 350);
+              }
+
+              if (target.getBoundingClientRect && window.innerWidth > 0 && window.innerHeight > 0) {
+                const r = target.getBoundingClientRect();
+                if (r.width > 0 && r.height > 0) {
+                  const nx = Math.max(0.02, Math.min(0.98, (r.left + r.width / 2) / window.innerWidth));
+                  const ny = Math.max(0.02, Math.min(0.98, (r.top + r.height / 2) / window.innerHeight));
+                  return 'tap:' + nx.toFixed(4) + ',' + ny.toFixed(4);
+                }
+              }
+              return 'clicked';
+            }
+
+            const accountRadios = Array.from(document.querySelectorAll('input[type="radio"][name*="account"], input[type="radio"][id*="account"]')).filter(isElementVisible);
+            if (accountRadios.length > 0) {
+              const r = accountRadios[0];
+              const target = (r.closest && r.closest('label')) || r;
+              smartScrollIntoView(target);
+              try {
+                r.checked = true;
+                r.dispatchEvent(new Event('input', { bubbles: true }));
+                r.dispatchEvent(new Event('change', { bubbles: true }));
+              } catch (e) {}
+              clickElementSafely(target, 50);
+              if (target.getBoundingClientRect && window.innerWidth > 0 && window.innerHeight > 0) {
+                const rect = target.getBoundingClientRect();
+                if (rect.width > 0 && rect.height > 0) {
+                  const nx = Math.max(0.02, Math.min(0.98, (rect.left + rect.width / 2) / window.innerWidth));
+                  const ny = Math.max(0.02, Math.min(0.98, (rect.top + rect.height / 2) / window.innerHeight));
+                  return 'tap:' + nx.toFixed(4) + ',' + ny.toFixed(4);
+                }
+              }
+              return 'clicked';
+            }
+            return 'none';
+          }
+
+          function clickTryAnotherWayIfPresent() {
+            if (mode !== 'pc_clone') return 'none';
+            const candidates = Array.from(document.querySelectorAll('a, button, [role="button"], span, div')).filter(el => {
+              if (!isElementVisible(el)) return false;
+              const href = (el.getAttribute && el.getAttribute('href')) || '';
+              if (href.includes('/recover/extended') || href.includes('/recover/code') || href.includes('another_way')) {
+                return true;
+              }
+              const t = getButtonText(el);
+              if (!t || t.length > 50) return false;
+              return lpTryAnotherWayKw.some(kw => matchesToken(t, kw));
+            });
+
+            if (candidates.length > 0) {
+              const target = promoteClickableAncestor(candidates[0]);
+              smartScrollIntoView(target);
+              clickElementSafely(target, 50);
+
+              const href = (target.getAttribute && target.getAttribute('href')) || (candidates[0].getAttribute && candidates[0].getAttribute('href')) || '';
+              if (href && (href.startsWith('http') || href.startsWith('/'))) {
+                setTimeout(() => {
+                  try {
+                    const dest = href.startsWith('/') ? (window.location.origin + href) : href;
+                    if (!window.location.href.includes('extended') && !window.location.href.includes('code')) {
+                      window.location.href = dest;
+                    }
+                  } catch (e) {}
+                }, 350);
+              }
+
+              if (target.getBoundingClientRect && window.innerWidth > 0 && window.innerHeight > 0) {
+                const r = target.getBoundingClientRect();
+                if (r.width > 0 && r.height > 0) {
+                  const nx = Math.max(0.02, Math.min(0.98, (r.left + r.width / 2) / window.innerWidth));
+                  const ny = Math.max(0.02, Math.min(0.98, (r.top + r.height / 2) / window.innerHeight));
+                  return 'tap:' + nx.toFixed(4) + ',' + ny.toFixed(4);
+                }
+              }
+              return 'clicked';
+            }
+            return 'none';
+          }
+
           const smsOptionStatus = selectSmsDeliveryOptionIfPresent();
           if (typeof smsOptionStatus === 'string' && smsOptionStatus.startsWith('tap:')) {
             return 'SmsOption|' + smsOptionStatus;
@@ -812,6 +989,32 @@ object AutomationManager {
           }
           if (dialogStatus === 'manual') {
             return 'Waiting for verification';
+          }
+
+          if (mode === 'pc_clone') {
+            const entryStatus = handlePcCloneLoginLandingEntry();
+            if (typeof entryStatus === 'string' && entryStatus.startsWith('tap:')) {
+              return 'Action|' + entryStatus;
+            }
+            if (entryStatus === 'clicked') {
+              return 'Action executed';
+            }
+
+            const chooseStatus = selectAnyAccountIfPresent();
+            if (typeof chooseStatus === 'string' && chooseStatus.startsWith('tap:')) {
+              return 'Action|' + chooseStatus;
+            }
+            if (chooseStatus === 'clicked') {
+              return 'Action executed';
+            }
+
+            const anotherWayStatus = clickTryAnotherWayIfPresent();
+            if (typeof anotherWayStatus === 'string' && anotherWayStatus.startsWith('tap:')) {
+              return 'Action|' + anotherWayStatus;
+            }
+            if (anotherWayStatus === 'clicked') {
+              return 'Action executed';
+            }
           }
 
           // Do not interrupt active human-paced character-by-character typing
@@ -1578,7 +1781,7 @@ object AutomationManager {
               combined.includes('name') && !combined.includes('username') && !combined.includes('user name') && !combined.includes('user_name');
 
             const isSearchBox = type === 'search' || (input.getAttribute && input.getAttribute('role') === 'searchbox') ||
-              (mode !== 'find_my_account' && combined.includes('search'));
+              (mode !== 'find_my_account' && mode !== 'pc_clone' && combined.includes('search'));
 
             const isAgeCompatibleType = type === 'number' || type === 'text' || type === 'tel' || type === 'date' || type === '' || input.tagName === 'SELECT';
 
@@ -1591,7 +1794,7 @@ object AutomationManager {
             }
             if (isPasswordField) return 'password';
             const isPhoneField = type === 'tel' || isPhoneHint ||
-              (mode === 'find_my_account' && (type === 'text' || type === 'number' || hasAnyToken(combined, lpEmailKw) || combined.includes('identify')));
+              ((mode === 'find_my_account' || mode === 'pc_clone') && (type === 'text' || type === 'number' || hasAnyToken(combined, lpEmailKw) || combined.includes('identify')));
             if (isPhoneField || type === 'number') return 'phone';
             if (isEmailField) return 'email';
             if (isGenericNameField) return 'full_name';
@@ -1653,10 +1856,10 @@ object AutomationManager {
               const hintUnknown = getFieldHintText(input);
               const isHeaderSearch = type === 'search' ||
                 (input.getAttribute && input.getAttribute('role') === 'searchbox') ||
-                (mode !== 'find_my_account' && hintUnknown.includes('search'));
+                (mode !== 'find_my_account' && mode !== 'pc_clone' && hintUnknown.includes('search'));
               const isEditableStepInput = input.tagName === 'TEXTAREA' || strictEditableTypes.has(type);
               const isRequiredAttr = Boolean(input.required || (input.getAttribute && input.getAttribute('aria-required') === 'true'));
-              if (isEmptyUnknown && (isRequiredAttr || (!isHeaderSearch && isEditableStepInput && (isAgeStepPage || mode === 'create_account' || mode === 'find_my_account')))) {
+              if (isEmptyUnknown && (isRequiredAttr || (!isHeaderSearch && isEditableStepInput && (isAgeStepPage || mode === 'create_account' || mode === 'find_my_account' || mode === 'pc_clone')))) {
                 missingRequiredField = true;
               }
               return;
@@ -1684,7 +1887,7 @@ object AutomationManager {
               }
             } else if (fieldKind === 'phone') {
               // Ignore top Desktop Log In bar input on login/identify when it shares a form with a password box
-              if (mode === 'find_my_account' && input.form && input.form.querySelector('input[type="password"]')) {
+              if ((mode === 'find_my_account' || mode === 'pc_clone') && input.form && input.form.querySelector('input[type="password"]')) {
                 return;
               }
               if (numberToFill) {
@@ -1695,7 +1898,7 @@ object AutomationManager {
                 missingRequiredField = true;
               }
             } else if (fieldKind === 'email') {
-              if (mode === 'find_my_account' && input.form && input.form.querySelector('input[type="password"]')) {
+              if ((mode === 'find_my_account' || mode === 'pc_clone') && input.form && input.form.querySelector('input[type="password"]')) {
                 return;
               }
               // On Mobile Create Account email screen, prefer switching to "Sign up with mobile number" across all languages
@@ -1717,7 +1920,7 @@ object AutomationManager {
                 missingRequiredField = true;
               }
             } else if (fieldKind === 'password') {
-              if (mode === 'find_my_account') {
+              if (mode === 'find_my_account' || mode === 'pc_clone') {
                 // Ignore header login password bars on desktop identify pages
                 return;
               }
@@ -1811,11 +2014,11 @@ object AutomationManager {
           const excludedKeywords = lpExcludedActions.slice();
           if (mode === 'create_account') {
             lpCreateExcludeExtra.forEach(k => excludedKeywords.push(k));
-          } else if (mode === 'find_my_account') {
+          } else if (mode === 'find_my_account' || mode === 'pc_clone') {
             lpFindExcludeExtra.forEach(k => excludedKeywords.push(k));
           }
 
-          const modePrimaryKeywords = mode === 'find_my_account'
+          const modePrimaryKeywords = (mode === 'find_my_account' || mode === 'pc_clone')
             ? lpFindPrimaryKw
             : mode === 'create_account'
               ? lpCreatePrimaryKw
@@ -1919,7 +2122,7 @@ object AutomationManager {
             window.__sxfbNextClickedAfterGenderAt = Date.now();
 
             // If synthetic JS click didn't advance the page, escalate to real WebView tap (and Enter if input exists)
-            if (clickCount >= 1 && targetButton.getBoundingClientRect && window.innerWidth > 0 && window.innerHeight > 0) {
+            if ((mode === 'pc_clone' || clickCount >= 1) && targetButton.getBoundingClientRect && window.innerWidth > 0 && window.innerHeight > 0) {
               const rect = targetButton.getBoundingClientRect();
               if (rect.width > 0 && rect.height > 0) {
                 const nx = Math.max(0.02, Math.min(0.98, (rect.left + rect.width / 2) / window.innerWidth));

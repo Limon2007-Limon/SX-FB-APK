@@ -439,6 +439,64 @@ object AutomationLanguagePack {
     "使用手机号注册", "携帯電話番号で登録", "휴대폰 번호로 가입"
   )
 
+  val FIND_ACCOUNT_ENTRY_KEYWORDS: List<String> = listOf(
+    "forgotten password", "forgot password", "find your account", "find my account", "forgot account",
+    "পাসওয়ার্ড ভুলে গেছেন", "ভুলে যাওয়া পাসওয়ার্ড", "অ্যাকাউন্ট খুঁজুন", "আপনার অ্যাকাউন্ট খুঁজুন",
+    "पासवर्ड भूल गए", "खाता ढूंढें", "अपना खाता ढूंढें", "هل نسيت كلمة السر", "البحث عن حسابك",
+    "پاس ورڈ بھول گئے", "فراموشی رمز عبور", "आफ्नो खाता खोज्नुहोस्",
+    "¿olvidaste tu contraseña?", "buscar tu cuenta", "mot de passe oublié", "trouver votre compte",
+    "passwort vergessen", "konto finden", "esqueceu a senha", "encontrar sua conta",
+    "password dimenticata", "trova il tuo account", "lupa kata sandi", "cari akun anda",
+    "lupa kata laluan", "nakalimutan ang password", "şifreni mi unuttun", "hesabını bul",
+    "не помните пароль", "найти аккаунт", "забули пароль", "nie pamiętasz hasła",
+    "wachtwoord vergeten", "quên mật khẩu", "tìm tài khoản", "ลืมรหัสผ่าน", "ค้นหาบัญชี",
+    "忘记密码", "查找你的帐户", "パスワードをお忘れですか", "アカウントを検索", "비밀번호를 잊으셨나요", "계정 찾기",
+    "கடவுச்சொல்லை மறந்துவிட்டீர்களா", "పాస్‌వర్డ్ మర్చిపోయారా", "ਪਾਸਵਰਡ ਭੁੱਲ ਗਏ", "પાસવર્ડ ભૂલી ગયા છો"
+  )
+
+  val TRY_ANOTHER_WAY_KEYWORDS: List<String> = listOf(
+    "try another way", "try another method", "try another option", "other options", "log in another way",
+    "অন্য উপায়ে চেষ্টা করুন", "আরেকটি উপায় ব্যবহার করুন", "অন্য উপায়", "অন্য উপায়ে",
+    "दूसरा तरीका आज़माएं", "अन्य विकल्प", "दूसरे तरीके से",
+    "جرب طريقة أخرى", "طريقة أخرى", "خيارات أخرى",
+    "دوسرا طریقہ آزمائیں", "دیگر طریقے", "روش دیگر را امتحان کنید", "अर्को तरिका प्रयास गर्नुहोस्",
+    "probar otra forma", "probar de otra manera", "otras opciones",
+    "essayer une autre méthode", "essayer autrement", "autres options",
+    "andere option ausprobieren", "anderen weg probieren", "weitere optionen",
+    "tentar de outra forma", "outras opções",
+    "prova un altro metodo", "altre opzioni",
+    "coba cara lain", "pilihan lain", "opsi lain",
+    "cuba cara lain", "subukan ang ibang paraan",
+    "başka bir yol dene", "diğer seçenekler",
+    "попробовать другой способ", "другие способы",
+    "спробувати інший спосіб", "інші варіанти",
+    "spróbuj w inny sposób", "inne opcje",
+    "probeer het op een andere manier", "andere opties",
+    "thử cách khác", "tùy chọn khác",
+    "ลองวิธีอื่น", "ตัวเลือกอื่น",
+    "尝试其他方法", "其他选项", "试用其他方式",
+    "別の方法を試す", "他の方法",
+    "다른 방법 시도", "다른 방법으로",
+    "வேறு வழியை முயற்சிக்கவும்", "మరొక మార్గాన్ని ప్రయత్నించండి", "ਦੂਜਾ ਤਰੀਕਾ ਅਜ਼ਮਾਓ", "બીજી રીત અજમાવો"
+  )
+
+  val CHOOSE_ACCOUNT_KEYWORDS: List<String> = listOf(
+    "choose your account", "choose account", "which account is yours", "is this your account", "select your account",
+    "আপনার অ্যাকাউন্ট বেছে নিন", "আপনার অ্যাকাউন্ট নির্বাচন করুন", "এটা কি আপনার অ্যাকাউন্ট",
+    "अपना खाता चुनें", "क्या यह आपका खाता है",
+    "اختر حسابك", "هل هذا حسابك",
+    "اپنا اکاؤنٹ منتخب کریں", "حساب خود را انتخاب کنید", "आफ्नो खाता छान्नुहोस्",
+    "elige tu cuenta", "¿es esta tu cuenta?", "choisissez votre compte", "est-ce votre compte",
+    "wähle dein konto", "ist das dein konto", "escolha sua conta", "esta é sua conta",
+    "scegli il tuo account", "è questo il tuo account", "pilih akun anda", "apakah ini akun anda",
+    "pilih akaun anda", "piliin ang iyong account", "hesabını seç", "bu senin hesabın mı",
+    "выберите свой аккаунт", "это ваш аккаунт", "оберіть свій обліковий запис",
+    "wybierz swoje konto", "czy to twoje konto", "kies je account", "is dit jouw account",
+    "chọn tài khoản của bạn", "đây có phải tài khoản của bạn", "เลือกบัญชีของคุณ", "นี่คือบัญชีของคุณ",
+    "选择你的帐户", "这是你的账户吗", "アカウントを選択", "あなたのアカウントですか", "계정을 선택하세요", "내 계정이 맞나요",
+    "உங்கள் கணக்கைத் தேர்ந்தெடுக்கவும்", "మీ ఖాతాను ఎంచుకోండి", "ਆਪਣਾ ਖਾਤਾ ਚੁਣੋ", "તમારું ખાતું પસંદ કરો"
+  )
+
   val GENDER_SCREEN_KEYWORDS: List<String> = listOf(
     "what's your gender", "choose a gender", "your gender", "gender",
     "লিঙ্গ নির্বাচন", "আপনার লিঙ্গ", "লিঙ্গ", "आपका लिंग", "लिंग चुनें", "माहिती लिंग",

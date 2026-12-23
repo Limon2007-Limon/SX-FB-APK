@@ -72,7 +72,7 @@ internal fun SettingsModeSubTab(
     AutomationMode.CREATE_ACCOUNT ->
       "Step 1: Fills registration forms across active windows using country-matched names and your configured password."
     AutomationMode.PC_CLONE ->
-      "PC CLONE button selected. No extra automation feature is active for this button."
+      "PC CLONE: Finds account by phone number, selects account, clicks Try another way, chooses SMS, and clicks Continue."
     AutomationMode.DEFAULT ->
       "Step 1: Runs smart page automation on whichever website is currently loaded in your active windows."
   }
@@ -155,7 +155,7 @@ internal fun SettingsModeSubTab(
 
         LightCheckModeCard(
           title = "PC CLONE",
-          subtitle = "Button only (no extra feature active).",
+          subtitle = "Finds account, selects account, clicks Try another way, chooses SMS, and clicks Continue.",
           isSelected = isPcClone,
           activeColor = AccentBlue,
           icon = Icons.Default.DesktopWindows,

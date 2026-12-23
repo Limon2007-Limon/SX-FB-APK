@@ -26,7 +26,7 @@ enum class AutomationMode(val id: String, val label: String, val description: St
   DEFAULT("default", "Default", "Runs smart automation on the currently loaded website"),
   FIND_MY_ACCOUNT("find_my_account", "Find My Account", "Searches if phone number has an existing account"),
   CREATE_ACCOUNT("create_account", "Create Account", "Creates a new account with generated profile details"),
-  PC_CLONE("pc_clone", "PC CLONE", "Button only (no automation feature active)");
+  PC_CLONE("pc_clone", "PC CLONE", "Finds account, selects account, clicks Try another way, and sends code via SMS");
 
   companion object {
     fun fromId(id: String?): AutomationMode {

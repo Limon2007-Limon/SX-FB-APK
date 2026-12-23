@@ -463,12 +463,6 @@ fun ControlPanelScreen(
       return
     }
 
-    if (automationMode == AutomationMode.PC_CLONE) {
-      scope.launch {
-        snackbarHostState.showSnackbar("PC CLONE button selected (no automation feature active).")
-      }
-      return
-    }
     if (automationMode == AutomationMode.CREATE_ACCOUNT && automationPassword.isBlank()) {
       scope.launch {
         snackbarHostState.showSnackbar("Warning: Password is empty. Please configure password in Settings > Password.")
