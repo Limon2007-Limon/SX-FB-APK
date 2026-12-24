@@ -1723,6 +1723,35 @@ class AppFeaturesRobolectricTest {
     assertTrue(script.contains("if (text.length > 68) continue;"))
     assertTrue(script.contains("matchesButtonPhrase(text, kw) && text.length < 56"))
   }
+
+  @Test
+  fun `PC CLONE script guards against SMS loop, fake email fill, premature exit, and double tap`() {
+    val script = AutomationManager.buildSmartAutomationScript(
+      slotIndex = 0,
+      serialNumbers = listOf("+8801712345678"),
+      automationMode = AutomationMode.PC_CLONE,
+      configuredPassword = "",
+      startUrl = "https://m.facebook.com/",
+      isDesktopMode = false,
+      activeLanguage = LanguageManager.findByCode("EN")
+    )
+    // SMS already_selected skips Try another way so Continue can be clicked
+    assertTrue(script.contains("return 'already_selected';"))
+    assertTrue(script.contains("if (smsOptionStatus !== 'already_selected')"))
+    // Cooldown + modern Bloks account picker fallback
+    assertTrue(script.contains("data-sxfb-pc-last-click"))
+    assertTrue(script.contains("data-sxfb-account-selected"))
+    assertTrue(script.contains("hasProfileVisual"))
+    // Prefer explicit <a> href links first on login landing
+    assertTrue(script.contains("document.querySelectorAll('a[href]')"))
+    // Never substitute fake @gmail.com for phone numbers in pc_clone / find_my_account
+    assertTrue(script.contains("if ((mode === 'pc_clone' || mode === 'find_my_account') && !numberToFill.includes('@'))"))
+    // Delivery choices guard prevents premature code-sent exit on SMS selection screen
+    assertTrue(script.contains("const hasDeliveryChoices ="))
+    assertTrue(script.contains("!hasDeliveryChoices"))
+    // Escalate to real WebView tap only after first synthetic click didn't advance page
+    assertTrue(script.contains("if (clickCount >= 1 && targetButton.getBoundingClientRect"))
+  }
 }
 
 

@@ -326,7 +326,20 @@ object AutomationManager {
             }
           } else if (mode === 'pc_clone') {
             const hasOtpInput = Boolean(document.querySelector('input[autocomplete="one-time-code"], input[inputmode="numeric"][maxlength="6"], input[inputmode="numeric"][maxlength="8"], input[name*="code"], input[name="n"]'));
-            const isCodeSentScreen = (hasOtpInput || hasAnyToken(bodyText, lpOtpWait)) && (currentUrl.includes('recover') || currentUrl.includes('checkpoint') || currentUrl.includes('code'));
+            const hasDeliveryChoices = Boolean(
+              document.querySelector('input[type="radio"], [role="radio"], .option-title, [class*="option-title" i]') &&
+              hasAnyToken(bodyText, lpSmsDelivery)
+            );
+            const isRecoveryUrl =
+              currentUrl.includes('recover') ||
+              currentUrl.includes('checkpoint') ||
+              currentUrl.includes('code') ||
+              currentUrl.includes('confirm');
+            const isIdentifyInputUrl = currentUrl.includes('/login/identify');
+            const isCodeSentScreen =
+              !isIdentifyInputUrl &&
+              isRecoveryUrl &&
+              (hasOtpInput || (hasAnyToken(bodyText, lpOtpWait) && !hasDeliveryChoices));
             if (isCodeSentScreen) {
               window.__sxfbLastLoggedUrl = currentUrl;
               window.__sxfbLastLoggedAt = Date.now();
@@ -721,8 +734,8 @@ object AutomationManager {
             if (mode !== 'create_account' && mode !== 'default' && mode !== 'pc_clone') return 'none';
 
             function isSmsOptionText(txt) {
-              const t = (txt || '').replace(/\s+/g, ' ').toLowerCase().trim();
-              if (!t || t.length > 72) return false;
+              const t = normalizeText(txt);
+              if (!t || t.length > 84) return false;
               return hasAnyToken(t, lpSmsDelivery) && !hasAnyToken(t, lpWhatsappDelivery);
             }
 
@@ -743,10 +756,7 @@ object AutomationManager {
                   labelTxt += ' ' + el.parentElement.parentElement.innerText;
                 }
               } catch (e) {}
-              return ((el.value || '') + ' ' + (el.id || '') + ' ' + (el.getAttribute ? (el.getAttribute('aria-label') || '') : '') + ' ' + labelTxt)
-                .replace(/\s+/g, ' ')
-                .toLowerCase()
-                .trim();
+              return normalizeText((el.value || '') + ' ' + (el.id || '') + ' ' + (el.getAttribute ? (el.getAttribute('aria-label') || '') : '') + ' ' + labelTxt);
             }
 
             // 1. Native <input type="radio"> groups (even if WhatsApp is pre-checked by default)
@@ -756,7 +766,7 @@ object AutomationManager {
               return visible && isSmsOptionText(extractOptionHint(r));
             });
             if (smsRadio) {
-              if (smsRadio.checked) return 'none';
+              if (smsRadio.checked) return 'already_selected';
               const clickTarget = (smsRadio.closest && smsRadio.closest('label')) || smsRadio;
               const prevAttempts = parseInt((clickTarget.getAttribute && clickTarget.getAttribute('data-sxfb-sms-clicks')) || '0', 10) || 0;
               if (clickTarget.setAttribute) clickTarget.setAttribute('data-sxfb-sms-clicks', String(prevAttempts + 1));
@@ -783,7 +793,7 @@ object AutomationManager {
             const roleRadios = Array.from(document.querySelectorAll('[role="radio"]')).filter(isElementVisible);
             const smsRole = roleRadios.find(el => isSmsOptionText(getButtonText(el) + ' ' + extractOptionHint(el)));
             if (smsRole) {
-              if (smsRole.getAttribute('aria-checked') === 'true') return 'none';
+              if (smsRole.getAttribute('aria-checked') === 'true') return 'already_selected';
               const prevAttempts = parseInt(smsRole.getAttribute('data-sxfb-sms-clicks') || '0', 10) || 0;
               smsRole.setAttribute('data-sxfb-sms-clicks', String(prevAttempts + 1));
               smartScrollIntoView(smsRole);
@@ -802,11 +812,11 @@ object AutomationManager {
             // 3. Meta Bloks / .option-title rows ("option-title">Send code via SMS</div>)
             const explicitOptionTitles = Array.from(document.querySelectorAll('.option-title, [class*="option-title" i]')).filter(isElementVisible);
             let smsLeaf = explicitOptionTitles.find(n => isSmsOptionText(n.innerText || n.textContent || ''));
-            if (!smsLeaf && hasAnyToken(bodyText, lpWhatsappDelivery)) {
+            if (!smsLeaf && (hasAnyToken(bodyText, lpWhatsappDelivery) || (mode === 'pc_clone' && currentUrl.includes('recover')))) {
               const optionNodes = Array.from(document.querySelectorAll('span, div, label, [role="button"], a')).filter(n => {
                 if (!isElementVisible(n)) return false;
                 if (n.children && n.children.length > 2) return false;
-                const t = (n.innerText || n.textContent || '').replace(/\s+/g, ' ').toLowerCase().trim();
+                const t = normalizeText(n.innerText || n.textContent || '');
                 return isSmsOptionText(t);
               });
               optionNodes.sort((a, b) => ((a.innerText || a.textContent || '').length) - ((b.innerText || b.textContent || '').length));
@@ -819,7 +829,7 @@ object AutomationManager {
                 let p = smsLeaf.parentElement;
                 for (let d = 0; d < 3 && p && p !== document.body && p !== document.documentElement; d++) {
                   if (!isElementVisible(p)) break;
-                  const pt = (p.innerText || p.textContent || '').toLowerCase();
+                  const pt = normalizeText(p.innerText || p.textContent || '');
                   const pr = p.getBoundingClientRect ? p.getBoundingClientRect() : { width: 0, height: 0 };
                   if (hasAnyToken(pt, lpWhatsappDelivery)) break;
                   if (pr.height <= 130 && pr.width >= 100) rowTarget = p;
@@ -832,7 +842,7 @@ object AutomationManager {
                 rowTarget.getAttribute('aria-checked') === 'true' ||
                 rowTarget.getAttribute('aria-selected') === 'true' ||
                 Boolean(rowTarget.querySelector && rowTarget.querySelector('input[type="radio"]:checked, [aria-checked="true"]'));
-              if (alreadyConfirmed) return 'none';
+              if (alreadyConfirmed) return 'already_selected';
 
               const prevAttempts = parseInt((rowTarget.getAttribute && rowTarget.getAttribute('data-sxfb-sms-clicks')) || '0', 10) || 0;
               if (rowTarget.setAttribute) rowTarget.setAttribute('data-sxfb-sms-clicks', String(prevAttempts + 1));
@@ -857,22 +867,38 @@ object AutomationManager {
             if (mode !== 'pc_clone') return 'none';
             if (currentUrl.includes('/login/identify') || currentUrl.includes('/recover/')) return 'none';
 
-            const allLinksAndButtons = Array.from(document.querySelectorAll('a, button, [role="button"], span, div'));
-            const entryEl = allLinksAndButtons.find(el => {
+            // 1. Prefer explicit <a> href links first (avoids picking an outer wrapper <div>)
+            const hrefMatch = Array.from(document.querySelectorAll('a[href]')).find(el => {
               if (!isElementVisible(el)) return false;
               const href = (el.getAttribute && el.getAttribute('href')) || '';
-              if (href.includes('/login/identify') || href.includes('/recover/initiate') || (href.includes('identify') && !href.includes('help'))) return true;
-              const t = getButtonText(el);
-              return t && t.length <= 68 && lpFindEntryKw.some(kw => matchesToken(t, kw));
+              return href.includes('/login/identify') || href.includes('/recover/initiate') || (href.includes('identify') && !href.includes('help'));
             });
+
+            let entryEl = hrefMatch || null;
+            if (!entryEl) {
+              const textMatches = Array.from(document.querySelectorAll('a, button, [role="button"], span, div')).filter(el => {
+                if (!isElementVisible(el)) return false;
+                if (el.children && el.children.length > 2) return false;
+                const t = getButtonText(el);
+                return t && t.length <= 68 && lpFindEntryKw.some(kw => matchesToken(t, kw));
+              });
+              // Pick the innermost/shortest match first so wrappers never swallow links
+              textMatches.sort((a, b) => getButtonText(a).length - getButtonText(b).length);
+              entryEl = textMatches[0] || null;
+            }
 
             if (entryEl) {
               const target = promoteClickableAncestor(entryEl);
+              const lastPcClick = parseInt((target.getAttribute && target.getAttribute('data-sxfb-pc-last-click')) || '0', 10) || 0;
+              if (Date.now() - lastPcClick < 2500) return 'none';
+              if (target.setAttribute) target.setAttribute('data-sxfb-pc-last-click', String(Date.now()));
+
               smartScrollIntoView(target);
               clickElementSafely(target, 50);
 
               const href = (target.getAttribute && target.getAttribute('href')) || (entryEl.getAttribute && entryEl.getAttribute('href')) || '';
-              if (href && (href.startsWith('http') || href.startsWith('/'))) {
+              if (href && (href.startsWith('http') || href.startsWith('/')) && (!target.getAttribute || target.getAttribute('data-sxfb-pc-nav') !== '1')) {
+                if (target.setAttribute) target.setAttribute('data-sxfb-pc-nav', '1');
                 setTimeout(() => {
                   try {
                     const dest = href.startsWith('/') ? (window.location.origin + href) : href;
@@ -898,26 +924,77 @@ object AutomationManager {
 
           function selectAnyAccountIfPresent() {
             if (mode !== 'pc_clone') return 'none';
-            const accountCandidates = Array.from(document.querySelectorAll(
+            const now = Date.now();
+
+            const accountRadios = Array.from(document.querySelectorAll('input[type="radio"][name*="account"], input[type="radio"][id*="account"]')).filter(isElementVisible);
+            if (accountRadios.length > 0) {
+              if (accountRadios.some(r => r.checked)) return 'already_selected';
+              const r = accountRadios[0];
+              const target = (r.closest && r.closest('label')) || r;
+              const lastPcClick = parseInt((target.getAttribute && target.getAttribute('data-sxfb-pc-last-click')) || '0', 10) || 0;
+              if (now - lastPcClick < 2500) return 'none';
+              if (target.setAttribute) target.setAttribute('data-sxfb-pc-last-click', String(now));
+
+              smartScrollIntoView(target);
+              try {
+                r.checked = true;
+                r.dispatchEvent(new Event('input', { bubbles: true }));
+                r.dispatchEvent(new Event('change', { bubbles: true }));
+              } catch (e) {}
+              clickElementSafely(target, 50);
+              if (target.getBoundingClientRect && window.innerWidth > 0 && window.innerHeight > 0) {
+                const rect = target.getBoundingClientRect();
+                if (rect.width > 0 && rect.height > 0) {
+                  const nx = Math.max(0.02, Math.min(0.98, (rect.left + rect.width / 2) / window.innerWidth));
+                  const ny = Math.max(0.02, Math.min(0.98, (rect.top + rect.height / 2) / window.innerHeight));
+                  return 'tap:' + nx.toFixed(4) + ',' + ny.toFixed(4);
+                }
+              }
+              return 'clicked';
+            }
+
+            let accountCandidates = Array.from(document.querySelectorAll(
               'a[href*="/recover/account"], [data-sigil*="account"], .account_item, [role="button"][data-sigil*="touchable"], li[data-sigil*="account"]'
             )).filter(isElementVisible);
 
-            if (accountCandidates.length === 0 && hasAnyToken(bodyText, lpChooseAccountKw)) {
-              const items = Array.from(document.querySelectorAll('[role="button"], a, li, div')).filter(el => {
+            // Modern React / Bloks account picker fallback (no legacy data-sigil attributes)
+            const onChooseAccountScreen = hasAnyToken(bodyText, lpChooseAccountKw) || currentUrl.includes('/select_account/');
+            if (accountCandidates.length === 0 && onChooseAccountScreen) {
+              const items = Array.from(document.querySelectorAll('[role="button"], a, li, button, div[tabindex="0"]')).filter(el => {
                 if (!isElementVisible(el)) return false;
+                const t = getButtonText(el);
+                if (!t || t.length < 2 || t.length > 90) return false;
+                // Exclude action/navigation buttons like Back, Cancel, Try another way, Continue
+                if (hasAnyToken(t, lpNegativeKw) || hasAnyToken(t, lpExcludedActions) || hasAnyToken(t, lpTryAnotherWayKw) || hasAnyToken(t, lpFindEntryKw)) {
+                  return false;
+                }
+                const isContinueLike = lpFindPrimaryKw.some(kw => t === kw);
+                if (isContinueLike) return false;
+                const hasProfileVisual = Boolean(el.querySelector && el.querySelector('img, svg[aria-label], [role="img"]'));
                 const sigil = (el.getAttribute && el.getAttribute('data-sigil')) || '';
-                return sigil.includes('touchable') || (el.className && String(el.className).includes('account'));
+                return hasProfileVisual || sigil.includes('touchable') || (el.className && String(el.className).includes('account'));
               });
-              if (items.length > 0) accountCandidates.push(items[0]);
+              if (items.length > 0) accountCandidates = items;
             }
 
             if (accountCandidates.length > 0) {
               const target = promoteClickableAncestor(accountCandidates[0]);
+              if (target.getAttribute && target.getAttribute('data-sxfb-account-selected') === '1') {
+                return 'already_selected';
+              }
+              const lastPcClick = parseInt((target.getAttribute && target.getAttribute('data-sxfb-pc-last-click')) || '0', 10) || 0;
+              if (now - lastPcClick < 2500) return 'none';
+              if (target.setAttribute) {
+                target.setAttribute('data-sxfb-pc-last-click', String(now));
+                target.setAttribute('data-sxfb-account-selected', '1');
+              }
+
               smartScrollIntoView(target);
               clickElementSafely(target, 50);
 
               const href = (target.getAttribute && target.getAttribute('href')) || '';
-              if (href && (href.startsWith('http') || href.startsWith('/'))) {
+              if (href && (href.startsWith('http') || href.startsWith('/')) && (!target.getAttribute || target.getAttribute('data-sxfb-pc-nav') !== '1')) {
+                if (target.setAttribute) target.setAttribute('data-sxfb-pc-nav', '1');
                 setTimeout(() => {
                   try {
                     const dest = href.startsWith('/') ? (window.location.origin + href) : href;
@@ -937,27 +1014,6 @@ object AutomationManager {
               return 'clicked';
             }
 
-            const accountRadios = Array.from(document.querySelectorAll('input[type="radio"][name*="account"], input[type="radio"][id*="account"]')).filter(isElementVisible);
-            if (accountRadios.length > 0) {
-              const r = accountRadios[0];
-              const target = (r.closest && r.closest('label')) || r;
-              smartScrollIntoView(target);
-              try {
-                r.checked = true;
-                r.dispatchEvent(new Event('input', { bubbles: true }));
-                r.dispatchEvent(new Event('change', { bubbles: true }));
-              } catch (e) {}
-              clickElementSafely(target, 50);
-              if (target.getBoundingClientRect && window.innerWidth > 0 && window.innerHeight > 0) {
-                const rect = target.getBoundingClientRect();
-                if (rect.width > 0 && rect.height > 0) {
-                  const nx = Math.max(0.02, Math.min(0.98, (rect.left + rect.width / 2) / window.innerWidth));
-                  const ny = Math.max(0.02, Math.min(0.98, (rect.top + rect.height / 2) / window.innerHeight));
-                  return 'tap:' + nx.toFixed(4) + ',' + ny.toFixed(4);
-                }
-              }
-              return 'clicked';
-            }
             return 'none';
           }
 
@@ -969,18 +1025,31 @@ object AutomationManager {
               if (href.includes('/recover/extended') || href.includes('/recover/code') || href.includes('another_way')) {
                 return true;
               }
+              if (el.children && el.children.length > 2) return false;
               const t = getButtonText(el);
               if (!t || t.length > 68) return false;
               return lpTryAnotherWayKw.some(kw => matchesToken(t, kw));
             });
 
+            candidates.sort((a, b) => {
+              const aHasHref = Boolean(a.getAttribute && a.getAttribute('href')) ? 0 : 1;
+              const bHasHref = Boolean(b.getAttribute && b.getAttribute('href')) ? 0 : 1;
+              if (aHasHref !== bHasHref) return aHasHref - bHasHref;
+              return getButtonText(a).length - getButtonText(b).length;
+            });
+
             if (candidates.length > 0) {
               const target = promoteClickableAncestor(candidates[0]);
+              const lastPcClick = parseInt((target.getAttribute && target.getAttribute('data-sxfb-pc-last-click')) || '0', 10) || 0;
+              if (Date.now() - lastPcClick < 2500) return 'none';
+              if (target.setAttribute) target.setAttribute('data-sxfb-pc-last-click', String(Date.now()));
+
               smartScrollIntoView(target);
               clickElementSafely(target, 50);
 
               const href = (target.getAttribute && target.getAttribute('href')) || (candidates[0].getAttribute && candidates[0].getAttribute('href')) || '';
-              if (href && (href.startsWith('http') || href.startsWith('/'))) {
+              if (href && (href.startsWith('http') || href.startsWith('/')) && (!target.getAttribute || target.getAttribute('data-sxfb-pc-nav') !== '1')) {
+                if (target.setAttribute) target.setAttribute('data-sxfb-pc-nav', '1');
                 setTimeout(() => {
                   try {
                     const dest = href.startsWith('/') ? (window.location.origin + href) : href;
@@ -1040,12 +1109,15 @@ object AutomationManager {
               return 'Action executed';
             }
 
-            const anotherWayStatus = clickTryAnotherWayIfPresent();
-            if (typeof anotherWayStatus === 'string' && anotherWayStatus.startsWith('tap:')) {
-              return 'Action|' + anotherWayStatus;
-            }
-            if (anotherWayStatus === 'clicked') {
-              return 'Action executed';
+            // Never click "Try another way" once SMS delivery is already selected on this screen -> let Continue run!
+            if (smsOptionStatus !== 'already_selected') {
+              const anotherWayStatus = clickTryAnotherWayIfPresent();
+              if (typeof anotherWayStatus === 'string' && anotherWayStatus.startsWith('tap:')) {
+                return 'Action|' + anotherWayStatus;
+              }
+              if (anotherWayStatus === 'clicked') {
+                return 'Action executed';
+              }
             }
           }
 
@@ -1891,7 +1963,7 @@ object AutomationManager {
                 (mode !== 'find_my_account' && mode !== 'pc_clone' && hintUnknown.includes('search'));
               const isEditableStepInput = input.tagName === 'TEXTAREA' || strictEditableTypes.has(type);
               const isRequiredAttr = Boolean(input.required || (input.getAttribute && input.getAttribute('aria-required') === 'true'));
-              if (isEmptyUnknown && (isRequiredAttr || (!isHeaderSearch && isEditableStepInput && (isAgeStepPage || mode === 'create_account' || mode === 'find_my_account' || mode === 'pc_clone')))) {
+              if (isEmptyUnknown && (isRequiredAttr || (mode !== 'pc_clone' && !isHeaderSearch && isEditableStepInput && (isAgeStepPage || mode === 'create_account' || mode === 'find_my_account')))) {
                 missingRequiredField = true;
               }
               return;
@@ -1947,7 +2019,11 @@ object AutomationManager {
                 return;
               }
               if (numberToFill) {
-                typingQueue.push({ el: input, text: 'user_' + numberToFill.replace(/\D/g, '').slice(-6) + '@gmail.com' });
+                if ((mode === 'pc_clone' || mode === 'find_my_account') && !numberToFill.includes('@')) {
+                  typingQueue.push({ el: input, text: numberToFill });
+                } else {
+                  typingQueue.push({ el: input, text: 'user_' + numberToFill.replace(/\D/g, '').slice(-6) + '@gmail.com' });
+                }
               } else {
                 missingRequiredField = true;
               }
@@ -2154,7 +2230,7 @@ object AutomationManager {
             window.__sxfbNextClickedAfterGenderAt = Date.now();
 
             // If synthetic JS click didn't advance the page, escalate to real WebView tap (and Enter if input exists)
-            if ((mode === 'pc_clone' || clickCount >= 1) && targetButton.getBoundingClientRect && window.innerWidth > 0 && window.innerHeight > 0) {
+            if (clickCount >= 1 && targetButton.getBoundingClientRect && window.innerWidth > 0 && window.innerHeight > 0) {
               const rect = targetButton.getBoundingClientRect();
               if (rect.width > 0 && rect.height > 0) {
                 const nx = Math.max(0.02, Math.min(0.98, (rect.left + rect.width / 2) / window.innerWidth));
