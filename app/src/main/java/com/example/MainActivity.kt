@@ -356,7 +356,8 @@ fun ControlPanelScreen(
             SystemClock.uptimeMillis() >= (slotUserTouchUntilMs[slotId] ?: 0L)
         },
         onUserTouch = {
-          slotUserTouchUntilMs[slotId] = SystemClock.uptimeMillis() + 5000L
+          // 5s pause disabled per user request: keep automation running immediately
+          slotUserTouchUntilMs.remove(slotId)
         },
         onStatusChange = { status, isRunning ->
           val idx = slotId - 1
