@@ -551,6 +551,7 @@ fun ControlPanelScreen(
                   configuredPassword = currentPassword,
                   startUrl = currentStartUrl,
                   isDesktopMode = currentIsDesktop,
+                  activeLanguage = slotLanguages[slotId] ?: activeLanguage,
                   onNumberCategorized = { num, hasAccount ->
                     val saveResult = NumberListManager.saveFindAccountResult(context, num, hasAccount)
                     if (saveResult.isSuccess) {

@@ -46,7 +46,8 @@ object AutomationManager {
     automationMode: AutomationMode,
     configuredPassword: String = "",
     startUrl: String = "",
-    isDesktopMode: Boolean = false
+    isDesktopMode: Boolean = false,
+    activeLanguage: AppLanguage? = null
   ): String {
     val assignedNumber = if (serialNumbers.isNotEmpty()) {
       serialNumbers[slotIndex % serialNumbers.size]
@@ -64,43 +65,47 @@ object AutomationManager {
     val safeFirstName = escapeJsString(countryFirstName)
     val safeLastName = escapeJsString(countryLastName)
 
-    val jsAgeStep = AutomationLanguagePack.toJsArray(AutomationLanguagePack.AGE_STEP_INDICATORS)
-    val jsAlreadyExists = AutomationLanguagePack.toJsArray(AutomationLanguagePack.ALREADY_EXISTS_INDICATORS)
-    val jsAccountFound = AutomationLanguagePack.toJsArray(AutomationLanguagePack.ACCOUNT_FOUND_INDICATORS)
-    val jsNoAccount = AutomationLanguagePack.toJsArray(AutomationLanguagePack.NO_ACCOUNT_INDICATORS)
-    val jsOtpWait = AutomationLanguagePack.toJsArray(AutomationLanguagePack.OTP_WAIT_INDICATORS)
-    val jsDialogCues = AutomationLanguagePack.toJsArray(AutomationLanguagePack.DIALOG_CUES)
-    val jsAppUpsell = AutomationLanguagePack.toJsArray(AutomationLanguagePack.APP_UPSELL_PATTERNS)
-    val jsRetryErrors = AutomationLanguagePack.toJsArray(AutomationLanguagePack.RETRY_ERROR_PATTERNS)
-    val jsDismissKw = AutomationLanguagePack.toJsArray(AutomationLanguagePack.DISMISS_KEYWORDS)
-    val jsRetryKw = AutomationLanguagePack.toJsArray(AutomationLanguagePack.RETRY_KEYWORDS)
-    val jsConfirmKw = AutomationLanguagePack.toJsArray(AutomationLanguagePack.CONFIRM_KEYWORDS)
-    val jsNegativeKw = AutomationLanguagePack.toJsArray(AutomationLanguagePack.NEGATIVE_KEYWORDS)
-    val jsExcludedActions = AutomationLanguagePack.toJsArray(AutomationLanguagePack.EXCLUDED_ACTION_KEYWORDS)
-    val jsCreateExcludeExtra = AutomationLanguagePack.toJsArray(AutomationLanguagePack.CREATE_EXCLUDE_EXTRA)
-    val jsFindExcludeExtra = AutomationLanguagePack.toJsArray(AutomationLanguagePack.FIND_EXCLUDE_EXTRA)
-    val jsCreatePrimaryKw = AutomationLanguagePack.toJsArray(AutomationLanguagePack.CREATE_PRIMARY_KEYWORDS)
-    val jsFindPrimaryKw = AutomationLanguagePack.toJsArray(AutomationLanguagePack.FIND_PRIMARY_KEYWORDS)
-    val jsSwitchMobileCta = AutomationLanguagePack.toJsArray(AutomationLanguagePack.SWITCH_MOBILE_CTA_KEYWORDS)
-    val jsGenderScreen = AutomationLanguagePack.toJsArray(AutomationLanguagePack.GENDER_SCREEN_KEYWORDS)
-    val jsFemaleLabels = AutomationLanguagePack.toJsArray(AutomationLanguagePack.FEMALE_LABELS)
-    val jsMaleLabels = AutomationLanguagePack.toJsArray(AutomationLanguagePack.MALE_LABELS)
-    val jsGenderSkipCustom = AutomationLanguagePack.toJsArray(AutomationLanguagePack.GENDER_SKIP_CUSTOM)
-    val jsFirstNameKw = AutomationLanguagePack.toJsArray(AutomationLanguagePack.FIRST_NAME_KEYWORDS)
-    val jsLastNameKw = AutomationLanguagePack.toJsArray(AutomationLanguagePack.LAST_NAME_KEYWORDS)
-    val jsPasswordKw = AutomationLanguagePack.toJsArray(AutomationLanguagePack.PASSWORD_KEYWORDS)
-    val jsPhoneKw = AutomationLanguagePack.toJsArray(AutomationLanguagePack.PHONE_KEYWORDS)
-    val jsEmailKw = AutomationLanguagePack.toJsArray(AutomationLanguagePack.EMAIL_KEYWORDS)
-    val jsDropdownMonth = AutomationLanguagePack.toJsArray(AutomationLanguagePack.DROPDOWN_MONTH_HINTS)
-    val jsDropdownDay = AutomationLanguagePack.toJsArray(AutomationLanguagePack.DROPDOWN_DAY_HINTS)
-    val jsDropdownYear = AutomationLanguagePack.toJsArray(AutomationLanguagePack.DROPDOWN_YEAR_HINTS)
-    val jsMonthSamples = AutomationLanguagePack.toJsArray(AutomationLanguagePack.LOCALIZED_MONTH_SAMPLES)
-    val jsNamePolicyErrors = AutomationLanguagePack.toJsArray(AutomationLanguagePack.NAME_POLICY_ERROR_INDICATORS)
-    val jsSmsDelivery = AutomationLanguagePack.toJsArray(AutomationLanguagePack.SMS_DELIVERY_KEYWORDS)
-    val jsWhatsappDelivery = AutomationLanguagePack.toJsArray(AutomationLanguagePack.WHATSAPP_DELIVERY_KEYWORDS)
-    val jsFindEntryKw = AutomationLanguagePack.toJsArray(AutomationLanguagePack.FIND_ACCOUNT_ENTRY_KEYWORDS)
-    val jsTryAnotherWayKw = AutomationLanguagePack.toJsArray(AutomationLanguagePack.TRY_ANOTHER_WAY_KEYWORDS)
-    val jsChooseAccountKw = AutomationLanguagePack.toJsArray(AutomationLanguagePack.CHOOSE_ACCOUNT_KEYWORDS)
+    val pack = AutomationLanguagePack.resolvePack(activeLanguage)
+    val jsAgeStep = AutomationLanguagePack.toJsArray(pack.ageStep)
+    val jsAlreadyExists = AutomationLanguagePack.toJsArray(pack.alreadyExists)
+    val jsAccountFound = AutomationLanguagePack.toJsArray(pack.accountFound)
+    val jsNoAccount = AutomationLanguagePack.toJsArray(pack.noAccount)
+    val jsOtpWait = AutomationLanguagePack.toJsArray(pack.otpWait)
+    val jsDialogCues = AutomationLanguagePack.toJsArray(pack.dialogCues)
+    val jsAppUpsell = AutomationLanguagePack.toJsArray(pack.appUpsell)
+    val jsRetryErrors = AutomationLanguagePack.toJsArray(pack.retryErrors)
+    val jsDismissKw = AutomationLanguagePack.toJsArray(pack.dismiss)
+    val jsRetryKw = AutomationLanguagePack.toJsArray(pack.retry)
+    val jsConfirmKw = AutomationLanguagePack.toJsArray(pack.confirm)
+    val jsNegativeKw = AutomationLanguagePack.toJsArray(pack.negative)
+    val jsExcludedActions = AutomationLanguagePack.toJsArray(pack.excludedActions)
+    val jsCreateExcludeExtra = AutomationLanguagePack.toJsArray(pack.createExcludeExtra)
+    val jsFindExcludeExtra = AutomationLanguagePack.toJsArray(pack.findExcludeExtra)
+    val jsCreatePrimaryKw = AutomationLanguagePack.toJsArray(pack.createPrimary)
+    val jsFindPrimaryKw = AutomationLanguagePack.toJsArray(pack.findPrimary)
+    val jsSwitchMobileCta = AutomationLanguagePack.toJsArray(pack.switchMobile)
+    val jsGenderScreen = AutomationLanguagePack.toJsArray(pack.genderScreen)
+    val jsFemaleLabels = AutomationLanguagePack.toJsArray(pack.female)
+    val jsMaleLabels = AutomationLanguagePack.toJsArray(pack.male)
+    val jsGenderSkipCustom = AutomationLanguagePack.toJsArray(pack.genderSkipCustom)
+    val jsFirstNameKw = AutomationLanguagePack.toJsArray(pack.firstName)
+    val jsLastNameKw = AutomationLanguagePack.toJsArray(pack.lastName)
+    val jsPasswordKw = AutomationLanguagePack.toJsArray(pack.password)
+    val jsPhoneKw = AutomationLanguagePack.toJsArray(pack.phone)
+    val jsEmailKw = AutomationLanguagePack.toJsArray(pack.email)
+    val jsDropdownMonth = AutomationLanguagePack.toJsArray(pack.monthHint)
+    val jsDropdownDay = AutomationLanguagePack.toJsArray(pack.dayHint)
+    val jsDropdownYear = AutomationLanguagePack.toJsArray(pack.yearHint)
+    val jsMonthSamples = AutomationLanguagePack.toJsArray(pack.monthSamples)
+    val jsNamePolicyErrors = AutomationLanguagePack.toJsArray(pack.namePolicyErrors)
+    val jsSmsDelivery = AutomationLanguagePack.toJsArray(pack.smsDelivery)
+    val jsWhatsappDelivery = AutomationLanguagePack.toJsArray(pack.whatsappDelivery)
+    val jsFindEntryKw = AutomationLanguagePack.toJsArray(pack.findEntry)
+    val jsTryAnotherWayKw = AutomationLanguagePack.toJsArray(pack.tryAnotherWay)
+    val jsChooseAccountKw = AutomationLanguagePack.toJsArray(pack.chooseAccount)
+    val jsRegPageCues = AutomationLanguagePack.toJsArray(pack.regPageCues)
+    val jsBirthdayConfirmCues = AutomationLanguagePack.toJsArray(pack.birthdayConfirmCues)
+    val jsGenderErrorCues = AutomationLanguagePack.toJsArray(pack.genderErrorCues)
 
     return """
       (function() {
@@ -153,9 +158,29 @@ object AutomationManager {
           const lpFindEntryKw = $jsFindEntryKw;
           const lpTryAnotherWayKw = $jsTryAnotherWayKw;
           const lpChooseAccountKw = $jsChooseAccountKw;
+          const lpRegPageCues = $jsRegPageCues;
+          const lpBirthdayConfirmCues = $jsBirthdayConfirmCues;
+          const lpGenderErrorCues = $jsGenderErrorCues;
+
+          function normalizeText(str) {
+            if (!str) return '';
+            let s = String(str);
+            try {
+              if (typeof s.normalize === 'function') s = s.normalize('NFC');
+            } catch (e) {}
+            // Fix Turkish dotted capital İ -> "i\u0307" produced by JS toLowerCase()
+            return s.replace(/\s+/g, ' ').toLowerCase().replace(/i\u0307/g, 'i').trim();
+          }
 
           function isShortAscii(kw) {
             return kw && kw.length <= 3 && /^[a-z0-9]+$/i.test(kw);
+          }
+
+          function isShortSpacedNonAscii(kw) {
+            if (!kw || kw.length > 2) return false;
+            if (/^[a-z0-9]+$/i.test(kw)) return false;
+            // CJK, Kana, Hangul, Thai, Myanmar, and Khmer do not separate words with spaces
+            return !/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\u0e00-\u0e7f\u1000-\u109f\u1780-\u17ff]/.test(kw);
           }
 
           function escapeRegExp(str) {
@@ -164,12 +189,25 @@ object AutomationManager {
 
           function matchesToken(text, kw) {
             if (!text || !kw) return false;
-            if (text === kw) return true;
-            if (isShortAscii(kw)) {
-              const re = new RegExp('(^|[^a-z0-9])' + escapeRegExp(kw) + '([^a-z0-9]|$)', 'i');
-              return re.test(text);
+            const normText = normalizeText(text);
+            const normKw = normalizeText(kw);
+            if (!normText || !normKw) return false;
+            if (normText === normKw) return true;
+            if (isShortAscii(normKw)) {
+              const re = new RegExp('(^|[^a-z0-9])' + escapeRegExp(normKw) + '([^a-z0-9]|$)', 'i');
+              return re.test(normText);
             }
-            return text.includes(kw);
+            if (isShortSpacedNonAscii(normKw)) {
+              try {
+                const re = new RegExp('(^|[^\\p{L}\\p{M}\\p{N}])' + escapeRegExp(normKw) + '([^\\p{L}\\p{M}\\p{N}]|$)', 'iu');
+                return re.test(normText);
+              } catch (e) {
+                const sep = '[\\s.,;:!?()\\[\\]{}"\'\\/\\-·•]';
+                const re = new RegExp('(^|' + sep + ')' + escapeRegExp(normKw) + '(' + sep + '|$)');
+                return re.test(normText);
+              }
+            }
+            return normText.includes(normKw);
           }
 
           function hasAnyToken(text, list) {
@@ -182,11 +220,14 @@ object AutomationManager {
 
           function matchesButtonPhrase(txt, kw) {
             if (!txt || !kw) return false;
-            if (txt === kw) return true;
-            if (isShortAscii(kw)) {
-              return txt.length <= 16 && matchesToken(txt, kw);
+            const normTxt = normalizeText(txt);
+            const normKw = normalizeText(kw);
+            if (!normTxt || !normKw) return false;
+            if (normTxt === normKw) return true;
+            if (isShortAscii(normKw)) {
+              return normTxt.length <= 20 && matchesToken(normTxt, normKw);
             }
-            return txt.includes(kw) && txt.length <= kw.length + 14;
+            return matchesToken(normTxt, normKw) && normTxt.length <= normKw.length + 20;
           }
 
           // Track manual user scroll/touch inside the page so automation never fights the user
@@ -216,7 +257,7 @@ object AutomationManager {
             } catch (e) {}
           }
 
-          const bodyText = (document.body ? document.body.innerText : '').toLowerCase();
+          const bodyText = normalizeText(document.body ? document.body.innerText : '');
           const currentUrl = window.location.href.toLowerCase();
 
           const isAgeStepPage =
@@ -227,10 +268,8 @@ object AutomationManager {
             currentUrl.includes('/reg') ||
             currentUrl.includes('/r.php') ||
             currentUrl.includes('signup') ||
-            bodyText.includes('join facebook') ||
-            bodyText.includes('what\'s your name') ||
             isAgeStepPage ||
-            bodyText.includes('create a password');
+            hasAnyToken(bodyText, lpRegPageCues);
 
           // Check page indicators for existing account or no account across all supported languages
           const hasAlreadyExistsMsg = hasAnyToken(bodyText, lpAlreadyExists);
@@ -245,7 +284,7 @@ object AutomationManager {
             hasAnyToken(bodyText, lpAccountFound) ||
             currentUrl.includes('/recover/') ||
             currentUrl.includes('/select_account/') ||
-            (currentUrl.includes('identify') && !bodyText.includes('find your account') && !bodyText.includes('please enter your email') && !bodyText.includes('please enter your mobile') && hasNonHeaderPasswordInput);
+            (currentUrl.includes('identify') && !bodyText.includes('find your account') && !hasAnyToken(bodyText, lpFindEntryKw) && !bodyText.includes('please enter your email') && !bodyText.includes('please enter your mobile') && hasNonHeaderPasswordInput);
 
           const hasNoAccountMsg =
             hasAnyToken(bodyText, lpNoAccount) ||
@@ -334,10 +373,7 @@ object AutomationManager {
           }
 
           function getButtonText(el) {
-            return (el.innerText || el.textContent || el.value || el.getAttribute('aria-label') || el.name || el.id || '')
-              .replace(/\s+/g, ' ')
-              .toLowerCase()
-              .trim();
+            return normalizeText(el.innerText || el.textContent || el.value || el.getAttribute('aria-label') || el.name || el.id || '');
           }
 
           function promoteClickableAncestor(el) {
@@ -486,10 +522,7 @@ object AutomationManager {
                   (hasAnyToken(txt, lpConfirmKw) && hasAnyToken(txt, lpNegativeKw)) ||
                   hasAnyToken(txt, lpRetryErrors) ||
                   hasAnyToken(txt, lpDismissKw) ||
-                  txt.includes('setting your birthday') ||
-                  txt.includes('confirm your birthday') ||
-                  txt.includes('you\'re setting') ||
-                  txt.includes('are you sure');
+                  hasAnyToken(txt, lpBirthdayConfirmCues);
                 if (!hasActionPair) continue;
 
                 if (area <= vpArea * 0.95 && rect.width >= 160 && rect.height >= 70) {
@@ -502,7 +535,7 @@ object AutomationManager {
                     const ct = (child.innerText || child.textContent || '').toLowerCase();
                     if (cr.width >= 150 && cr.height >= 65 && (cr.width * cr.height) <= vpArea * 0.88 &&
                         ((hasAnyToken(ct, lpConfirmKw) && hasAnyToken(ct, lpNegativeKw)) ||
-                         ct.includes('setting your birthday') ||
+                         hasAnyToken(ct, lpBirthdayConfirmCues) ||
                          hasAnyToken(ct, lpRetryErrors) ||
                          hasAnyToken(ct, lpDismissKw))) {
                       addIfValid(child, 300);
@@ -535,8 +568,7 @@ object AutomationManager {
                   const cr = container.getBoundingClientRect ? container.getBoundingClientRect() : { width: 0, height: 0 };
                   if (ct.length > 0 && ct.length <= 900 && cr.height <= (window.innerHeight || 844) * 0.85 &&
                       ((hasAnyToken(ct, lpNegativeKw) && hasAnyToken(ct, lpConfirmKw)) ||
-                       ct.includes('setting your birthday') ||
-                       ct.includes('confirm your birthday'))) {
+                       hasAnyToken(ct, lpBirthdayConfirmCues))) {
                     bestCard = container;
                     break;
                   }
@@ -831,7 +863,7 @@ object AutomationManager {
               const href = (el.getAttribute && el.getAttribute('href')) || '';
               if (href.includes('/login/identify') || href.includes('/recover/initiate') || (href.includes('identify') && !href.includes('help'))) return true;
               const t = getButtonText(el);
-              return t && t.length <= 48 && lpFindEntryKw.some(kw => matchesToken(t, kw));
+              return t && t.length <= 68 && lpFindEntryKw.some(kw => matchesToken(t, kw));
             });
 
             if (entryEl) {
@@ -938,7 +970,7 @@ object AutomationManager {
                 return true;
               }
               const t = getButtonText(el);
-              if (!t || t.length > 50) return false;
+              if (!t || t.length > 68) return false;
               return lpTryAnotherWayKw.some(kw => matchesToken(t, kw));
             });
 
@@ -1112,7 +1144,7 @@ object AutomationManager {
 
             // 2. Meta Bloks / React Gender screen: [role="radio"] or clickable Female / Male rows
             if (isGenderScreen()) {
-              const hasGenderError = bodyText.includes('please choose a gender') || bodyText.includes('choose a gender option');
+              const hasGenderError = hasAnyToken(bodyText, lpGenderErrorCues);
               if (
                 hasGenderError &&
                 window.__sxfbNextClickedAfterGenderAt &&
@@ -2034,7 +2066,7 @@ object AutomationManager {
             for (const leaf of extraLeaves) {
               if (leaf.children && leaf.children.length > 0) continue;
               const t = getButtonText(leaf);
-              if (t && t.length <= 28 && modePrimaryKeywords.some(kw => t === kw || (!isShortAscii(kw) && t.includes(kw) && t.length <= kw.length + 8))) {
+              if (t && t.length <= 44 && modePrimaryKeywords.some(kw => t === kw || (!isShortAscii(kw) && matchesToken(t, kw) && t.length <= kw.length + 14))) {
                 candidateSet.add(promoteClickableAncestor(leaf));
               }
             }
@@ -2056,7 +2088,7 @@ object AutomationManager {
               const idAttr = (el.id || '').toLowerCase();
               const text = getButtonText(el);
 
-              if (text.length > 42) continue;
+              if (text.length > 68) continue;
 
               // Skip cancel/back/forgot/etc. unless explicitly type="submit"
               const isSubmitType = (tag === 'button' && type === 'submit') || (tag === 'input' && type === 'submit') || nameAttr === 'did_submit' || idAttr === 'did_submit';
@@ -2093,7 +2125,7 @@ object AutomationManager {
                   score += 50 - Math.min(Math.floor(idx / 6), 18);
                   matchedKeyword = true;
                   break;
-                } else if (matchesButtonPhrase(text, kw) && text.length < 32) {
+                } else if (matchesButtonPhrase(text, kw) && text.length < 56) {
                   score += 30 - Math.min(Math.floor(idx / 10), 12);
                   matchedKeyword = true;
                   break;
@@ -2166,6 +2198,7 @@ object AutomationManager {
     configuredPassword: String = "",
     startUrl: String = "",
     isDesktopMode: Boolean = false,
+    activeLanguage: AppLanguage? = null,
     onNumberCategorized: (String, Boolean) -> Unit,
     onNumberConsumed: (String) -> Unit
   ) {
@@ -2182,7 +2215,8 @@ object AutomationManager {
       automationMode = automationMode,
       configuredPassword = configuredPassword,
       startUrl = startUrl,
-      isDesktopMode = isDesktopMode
+      isDesktopMode = isDesktopMode,
+      activeLanguage = activeLanguage
     )
     webView.evaluateJavascript(script) { result ->
       val raw = result ?: ""

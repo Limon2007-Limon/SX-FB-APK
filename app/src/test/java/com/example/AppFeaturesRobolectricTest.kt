@@ -3,6 +3,7 @@ package com.example
 import android.content.Context
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -10,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
@@ -311,7 +313,10 @@ class AppFeaturesRobolectricTest {
     // Select Window #3 and assign Arabic via chip
     composeTestRule.onNodeWithTag("manual_window_select_3").performScrollTo().performClick()
     composeTestRule.onNodeWithTag("manual_lang_apply_window_button").performScrollTo()
-    composeTestRule.onNodeWithTag("manual_lang_chip_ar").performScrollTo().performClick()
+    composeTestRule.onNodeWithTag("manual_lang_chips_row")
+      .performScrollTo()
+      .performScrollToNode(hasTestTag("manual_lang_chip_ar"))
+    composeTestRule.onNodeWithTag("manual_lang_chip_ar").performClick()
     composeTestRule.onNodeWithTag("manual_lang_apply_window_button").performScrollTo().performClick()
     composeTestRule.waitForIdle()
     assertEquals(3 to "AR", updatedWindow)
@@ -1613,6 +1618,110 @@ class AppFeaturesRobolectricTest {
     assertTrue(createScript.contains("lpWhatsappDelivery"))
     assertTrue(createScript.contains("SmsOption|"))
     assertTrue(createScript.contains("send code via sms"))
+  }
+
+  @Test
+  fun `LanguageManager enforces exact 91 requested locale variants and rejects unrequested codes`() {
+    assertEquals(91, LanguageManager.SUPPORTED_LANGUAGES.size)
+    val codes = LanguageManager.SUPPORTED_LANGUAGES.map { it.shortCode.uppercase() }.toSet()
+    val requiredSample = listOf(
+      "EN", "EN-GB", "BN", "AS", "HI", "NE", "ID", "AR",
+      "ZH-CN", "ZH-TW", "ZH-HK", "MS", "SO", "OM", "AF", "AZ",
+      "JV", "CEB", "BS", "CA", "DA", "DE", "ET", "ES", "ES-ES",
+      "TL", "FR", "GN", "HA", "HR", "RW", "RN", "IT", "SW", "HT",
+      "LV", "LT", "LN", "HU", "MG", "NL", "NB", "UZ", "PL",
+      "PT-BR", "PT-PT", "RO", "ST", "TN", "SN", "SQ", "SS", "SK",
+      "SL", "FI", "SV", "VI", "TR", "XH", "ZU", "CS", "EL", "BG",
+      "MK", "MN", "RU", "SR", "UK", "KY", "KK", "HY", "HE", "UR",
+      "FA", "PS", "MR", "PA", "GU", "OR", "TA", "TE", "KN", "ML",
+      "SI", "TH", "MY", "KA", "AM", "KM", "JA", "KO"
+    )
+    requiredSample.forEach { code ->
+      assertTrue("Missing requested locale $code", codes.contains(code))
+    }
+
+    // Unrequested language codes must be rejected instead of accepted via open-ended regex
+    assertNull(LanguageManager.resolveUserInputLanguage("eo"))
+    assertNull(LanguageManager.resolveUserInputLanguage("la"))
+    assertNull(LanguageManager.resolveUserInputLanguage("zz"))
+    assertNull(LanguageManager.resolveUserInputLanguage("klingon"))
+  }
+
+  @Test
+  fun `AutomationLanguagePack resolvePack stays compact per slot and merges all when null`() {
+    val assamesePack = AutomationLanguagePack.resolvePack(LanguageManager.findByCode("AS"))
+    assertTrue(assamesePack.createPrimary.contains("পৰৱৰ্তী"))
+    assertTrue(assamesePack.smsDelivery.contains("এছএমএছ"))
+    // Unrelated regional bundles must not leak into an Assamese-only slot pack
+    assertFalse(assamesePack.confirm.contains("endelea"))
+    assertFalse(assamesePack.createPrimary.contains("הבא"))
+
+    val mergedAll = AutomationLanguagePack.resolvePack(null)
+    assertTrue(mergedAll.createPrimary.contains("পৰৱৰ্তী"))
+    assertTrue(mergedAll.confirm.contains("endelea"))
+    assertTrue(mergedAll.tryAnotherWay.contains("נסה דרך אחרת"))
+
+    val hebrewScript = AutomationManager.buildSmartAutomationScript(
+      slotIndex = 0,
+      serialNumbers = listOf("+972501234567"),
+      automationMode = AutomationMode.PC_CLONE,
+      configuredPassword = "",
+      startUrl = "https://m.facebook.com/",
+      isDesktopMode = false,
+      activeLanguage = LanguageManager.findByCode("HE")
+    )
+    assertTrue(hebrewScript.contains("lpRegPageCues"))
+    assertTrue(hebrewScript.contains("lpBirthdayConfirmCues"))
+    assertTrue(hebrewScript.contains("lpGenderErrorCues"))
+    assertTrue(hebrewScript.contains("נסה דרך אחרת"))
+    assertTrue(hebrewScript.contains("הבא"))
+    assertFalse(hebrewScript.contains("endelea"))
+  }
+
+  @Test
+  fun `All keyword gaps and Unicode button matching fixes are active`() {
+    // Marathi (MR) coverage in PC CLONE and SMS lists
+    assertTrue(AutomationLanguagePack.FIND_ACCOUNT_ENTRY_KEYWORDS.contains("पासवर्ड विसरलात का"))
+    assertTrue(AutomationLanguagePack.TRY_ANOTHER_WAY_KEYWORDS.contains("दुसरा मार्ग वापरून पहा"))
+    assertTrue(AutomationLanguagePack.CHOOSE_ACCOUNT_KEYWORDS.contains("तुमचे खाते निवडा"))
+    assertTrue(AutomationLanguagePack.SMS_DELIVERY_KEYWORDS.contains("sms द्वारे कोड पाठवा"))
+
+    // Low-resource African & Americas languages now have localized phrases
+    listOf("GN", "LN", "OM", "RN", "SN", "SS", "ST", "TN", "XH").forEach { code ->
+      val pack = AutomationLanguagePack.resolvePack(LanguageManager.findByCode(code))
+      val bundle = LangPackAfricaAmericas.BUNDLES[code]!!
+      assertTrue("$code should have localized accountFound", bundle.accountFound.isNotEmpty())
+      assertTrue("$code should have localized noAccount", bundle.noAccount.isNotEmpty())
+      assertTrue("$code should have localized chooseAccount", bundle.chooseAccount.isNotEmpty())
+      assertTrue("$code should have localized switchMobile", bundle.switchMobile.isNotEmpty())
+      assertTrue("$code resolved pack should include gender", pack.female.isNotEmpty() && pack.male.isNotEmpty())
+    }
+
+    // Check newly added switchMobile and month coverage
+    listOf("AZ", "CS", "DA", "FI", "HU", "NB", "RO", "SV", "BG", "EL", "UZ").forEach { code ->
+      val bundle = LangPackEurope.BUNDLES[code]!!
+      assertTrue("$code should include switchMobile", bundle.switchMobile.isNotEmpty())
+    }
+    assertTrue(AutomationLanguagePack.LOCALIZED_MONTH_SAMPLES.contains("ιανουάριος"))
+    assertTrue(AutomationLanguagePack.LOCALIZED_MONTH_SAMPLES.contains("leden"))
+    assertTrue(AutomationLanguagePack.LOCALIZED_MONTH_SAMPLES.contains("जानेवारी"))
+
+    // Generated JS includes Unicode Turkish İ normalization, short non-ASCII boundary guard, and relaxed CTA length limits
+    val script = AutomationManager.buildSmartAutomationScript(
+      slotIndex = 0,
+      serialNumbers = listOf("+905551234567"),
+      automationMode = AutomationMode.PC_CLONE,
+      configuredPassword = "",
+      startUrl = "https://m.facebook.com/",
+      isDesktopMode = false,
+      activeLanguage = LanguageManager.findByCode("TR")
+    )
+    assertTrue(script.contains("function normalizeText"))
+    assertTrue(script.contains("""replace(/i\u0307/g, 'i')"""))
+    assertTrue(script.contains("isShortSpacedNonAscii"))
+    assertTrue(script.contains("""\\p{L}\\p{M}\\p{N}"""))
+    assertTrue(script.contains("if (text.length > 68) continue;"))
+    assertTrue(script.contains("matchesButtonPhrase(text, kw) && text.length < 56"))
   }
 }
 

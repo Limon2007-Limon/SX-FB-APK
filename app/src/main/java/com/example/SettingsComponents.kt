@@ -1011,7 +1011,9 @@ internal fun ManualWindowLanguageSection(
 
         LazyRow(
           horizontalArrangement = Arrangement.spacedBy(6.dp),
-          modifier = Modifier.fillMaxWidth()
+          modifier = Modifier
+            .fillMaxWidth()
+            .testTag("manual_lang_chips_row")
         ) {
           items(LanguageManager.SUPPORTED_LANGUAGES) { lang ->
             val isChosen = lang.shortCode.equals(languageInput.trim(), ignoreCase = true) ||

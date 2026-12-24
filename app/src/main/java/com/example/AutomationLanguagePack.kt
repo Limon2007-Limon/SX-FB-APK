@@ -1,11 +1,39 @@
 package com.example
 
 /**
- * Multi-language keyword pack covering all 30 languages supported by LanguageManager
- * (18 primary UI languages + 12 named extra languages, plus structural fallbacks)
- * for both Facebook Create Account and Find Your Account automations.
+ * Multi-language keyword pack covering the exact 91 user-requested Facebook language variants
+ * (core 30 + regional bundles from LangPackAsiaMiddleEast, LangPackEurope, LangPackAfricaAmericas)
+ * for Find My Account, Create Account, and PC CLONE automations.
  */
 object AutomationLanguagePack {
+
+  val REGIONAL_BUNDLES: Map<String, LangBundle> = buildMap {
+    putAll(LangPackAsiaMiddleEast.BUNDLES)
+    putAll(LangPackEurope.BUNDLES)
+    putAll(LangPackAfricaAmericas.BUNDLES)
+  }
+
+  private fun mergeUnique(base: List<String>, selector: (LangBundle) -> List<String>): List<String> {
+    val result = LinkedHashSet<String>(base.size + 64)
+    base.forEach { result.add(it.lowercase().trim()) }
+    REGIONAL_BUNDLES.values.forEach { bundle ->
+      selector(bundle).forEach { result.add(it.lowercase().trim()) }
+    }
+    return result.toList()
+  }
+
+  private fun mergeWithActive(
+    base: List<String>,
+    activeBundles: List<LangBundle>,
+    selector: (LangBundle) -> List<String>
+  ): List<String> {
+    val result = LinkedHashSet<String>(base.size + 16)
+    base.forEach { result.add(it.lowercase().trim()) }
+    activeBundles.forEach { bundle ->
+      selector(bundle).forEach { result.add(it.lowercase().trim()) }
+    }
+    return result.toList()
+  }
 
   private fun jsEscape(value: String): String {
     return value
@@ -336,7 +364,12 @@ object AutomationLanguagePack {
     "ยกเลิก", "ย้อนกลับ", "ช่วยเหลือ", "ลืมรหัสผ่าน", "ใช้อีเมล", "มีบัญชีอยู่แล้ว",
     "取消", "返回", "帮助", "忘记密码", "使用邮箱", "已有帐户",
     "キャンセル", "戻る", "ヘルプ", "パスワードを忘れた", "メールアドレスを使用", "すでにアカウントをお持ちですか",
-    "취소", "뒤로", "도움말", "비밀번호를 잊으셨나요", "이메일 사용", "이미 계정이 있으신가요"
+    "취소", "뒤로", "도움말", "비밀번호를 잊으셨나요", "이메일 사용", "이미 계정이 있으신가요",
+    "ரத்து", "பின்னால்", "உதவி", "கடவுச்சொல்லை மறந்துவிட்டீர்களா",
+    "రద్దు", "వెనుకకు", "సహాయం", "పాస్‌వర్డ్ మర్చిపోయారా",
+    "ਰੱਦ ਕਰੋ", "ਪਿੱਛੇ", "ਮਦਦ", "ਪਾਸਵਰਡ ਭੁੱਲ ਗਏ",
+    "रद्द करा", "मागे", "मदत", "पासवर्ड विसरलात", "ईमेल वापरा",
+    "રદ કરો", "પાછળ", "મદદ", "પાસવર્ડ ભૂલી ગયા"
   )
 
   val CREATE_EXCLUDE_EXTRA: List<String> = listOf(
@@ -344,7 +377,8 @@ object AutomationLanguagePack {
     "লগ ইন", "সাইন ইন", "अकाउंट खोजें", "लॉग इन करें", "تسجيل الدخول", "البحث عن حسابك",
     "iniciar sesión", "se connecter", "anmelden", "entrar", "accedi", "masuk", "log masuk",
     "giriş yap", "войти", "увійти", "zaloguj się", "inloggen", "đăng nhập", "เข้าสู่ระบบ",
-    "登录", "登入", "ログイン", "로그인", "لاگ ان", "ورود"
+    "登录", "登入", "ログイン", "로그인", "لاگ ان", "ورود",
+    "लॉग इन", "साइन इन", "खाता खोजें", "उள்நுழை", "உள்நுழைக", "లాగిన్", "ਲੌਗ ਇਨ", "लॉगिन", "લૉગ ઇન"
   )
 
   val FIND_EXCLUDE_EXTRA: List<String> = listOf(
@@ -354,7 +388,9 @@ object AutomationLanguagePack {
     "criar nova conta", "crea nuovo account", "buat akun baru", "cipta akaun baharu",
     "gumawa ng bagong account", "yeni hesap oluştur", "создать аккаунт", "створити обліковий запис",
     "utwórz nowe konto", "nieuw account maken", "tạo tài khoản mới", "สร้างบัญชีใหม่",
-    "创建新帐户", "新しいアカウントを作成", "새 계정 만들기"
+    "创建新帐户", "新しいアカウントを作成", "새 계정 만들기",
+    "नयाँ खाता खोल्नुहोस्", "உள்நுழைக", "புதிய கணக்கை உருவாக்கவும்", "లాగిన్", "కొత్త ఖాతాను సృష్టించండి",
+    "ਲੌਗ ਇਨ", "ਨਵਾਂ ਖਾਤਾ ਬਣਾਓ", "नवीन खाते तयार करा", "નવું ખાતું બનાવો"
   )
 
   val CREATE_PRIMARY_KEYWORDS: List<String> = listOf(
@@ -436,7 +472,10 @@ object AutomationLanguagePack {
     "cep telefonu numarasıyla kaydol", "зарегистрироваться с номером телефона",
     "зареєструватися за номером телефону", "zarejestruj się, używając numeru telefonu",
     "registreren met mobiel nummer", "đăng ký bằng số di động", "สมัครด้วยหมายเลขโทรศัพท์มือถือ",
-    "使用手机号注册", "携帯電話番号で登録", "휴대폰 번호로 가입"
+    "使用手机号注册", "携帯電話番号で登録", "휴대폰 번호로 가입",
+    "मोबाइल नम्बर प्रयोग गर्नुहोस्", "मोबाइल नम्बरबाट साइन अप",
+    "மொபைல் எண்ணைப் பயன்படுத்தவும்", "మొబైల్ నంబర్‌ను ఉపయోగించండి",
+    "ਮੋਬਾਈਲ ਨੰਬਰ ਵਰਤੋ", "मोबाईल नंबर वापरा", "મોબાઇલ નંબરનો ઉપયોગ કરો"
   )
 
   val FIND_ACCOUNT_ENTRY_KEYWORDS: List<String> = listOf(
@@ -451,7 +490,8 @@ object AutomationLanguagePack {
     "не помните пароль", "найти аккаунт", "забули пароль", "nie pamiętasz hasła",
     "wachtwoord vergeten", "quên mật khẩu", "tìm tài khoản", "ลืมรหัสผ่าน", "ค้นหาบัญชี",
     "忘记密码", "查找你的帐户", "パスワードをお忘れですか", "アカウントを検索", "비밀번호를 잊으셨나요", "계정 찾기",
-    "கடவுச்சொல்லை மறந்துவிட்டீர்களா", "పాస్‌వర్డ్ మర్చిపోయారా", "ਪਾਸਵਰਡ ਭੁੱਲ ਗਏ", "પાસવર્ડ ભૂલી ગયા છો"
+    "கடவுச்சொல்லை மறந்துவிட்டீர்களா", "పాస్‌వర్డ్ మర్చిపోయారా", "ਪਾਸਵਰਡ ਭੁੱਲ ਗਏ", "પાસવર્ડ ભૂલી ગયા છો",
+    "पासवर्ड विसरलात का", "तुमचे खाते शोधा"
   )
 
   val TRY_ANOTHER_WAY_KEYWORDS: List<String> = listOf(
@@ -477,7 +517,8 @@ object AutomationLanguagePack {
     "尝试其他方法", "其他选项", "试用其他方式",
     "別の方法を試す", "他の方法",
     "다른 방법 시도", "다른 방법으로",
-    "வேறு வழியை முயற்சிக்கவும்", "మరొక మార్గాన్ని ప్రయత్నించండి", "ਦੂਜਾ ਤਰੀਕਾ ਅਜ਼ਮਾਓ", "બીજી રીત અજમાવો"
+    "வேறு வழியை முயற்சிக்கவும்", "మరొక మార్గాన్ని ప్రయత్నించండి", "ਦੂਜਾ ਤਰੀਕਾ ਅਜ਼ਮਾਓ", "બીજી રીત અજમાવો",
+    "दुसरा मार्ग वापरून पहा", "इतर पर्याय"
   )
 
   val CHOOSE_ACCOUNT_KEYWORDS: List<String> = listOf(
@@ -494,7 +535,8 @@ object AutomationLanguagePack {
     "wybierz swoje konto", "czy to twoje konto", "kies je account", "is dit jouw account",
     "chọn tài khoản của bạn", "đây có phải tài khoản của bạn", "เลือกบัญชีของคุณ", "นี่คือบัญชีของคุณ",
     "选择你的帐户", "这是你的账户吗", "アカウントを選択", "あなたのアカウントですか", "계정을 선택하세요", "내 계정이 맞나요",
-    "உங்கள் கணக்கைத் தேர்ந்தெடுக்கவும்", "మీ ఖాతాను ఎంచుకోండి", "ਆਪਣਾ ਖਾਤਾ ਚੁਣੋ", "તમારું ખાતું પસંદ કરો"
+    "உங்கள் கணக்கைத் தேர்ந்தெடுக்கவும்", "మీ ఖాతాను ఎంచుకోండి", "ਆਪਣਾ ਖਾਤਾ ਚੁਣੋ", "તમારું ખાતું પસંદ કરો",
+    "तुमचे खाते निवडा", "हे तुमचे खाते आहे का"
   )
 
   val GENDER_SCREEN_KEYWORDS: List<String> = listOf(
@@ -619,7 +661,20 @@ object AutomationLanguagePack {
     "tháng 1", "tháng 2", "tháng 3", "tháng 4", "tháng 5", "tháng 6", "tháng 7", "tháng 8", "tháng 9", "tháng 10", "tháng 11", "tháng 12",
     "มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม",
     "1月", "2月", "3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月", "12月",
-    "一月", "二月", "三月", "四月", "五月", "六月", "1월", "2월", "3월", "4월", "5월", "6월", "7월", "8월", "9월", "10월", "11월", "12월"
+    "一月", "二月", "三月", "四月", "五月", "六月", "1월", "2월", "3월", "4월", "5월", "6월", "7월", "8월", "9월", "10월", "11월", "12월",
+    // CS / RO / HU / DA / SV / NB / FI / EL / BG
+    "leden", "únor", "březen", "duben", "květen", "červen", "červenec", "srpen", "září", "říjen", "listopad", "prosinec",
+    "ianuarie", "februarie", "martie", "aprilie", "mai", "iunie", "iulie", "august", "septembrie", "octombrie", "noiembrie", "decembrie",
+    "január", "február", "március", "április", "május", "június", "július", "augusztus", "szeptember", "október", "november", "december",
+    "tammikuu", "helmikuu", "maaliskuu", "huhtikuu", "toukokuu", "kesäkuu", "heinäkuu", "elokuu", "syyskuu", "lokakuu", "marraskuu", "joulukuu",
+    "ιανουάριος", "φεβρουάριος", "μάρτιος", "απρίλιος", "μάιος", "ιούνιος", "ιούλιος", "αύγουστος", "σεπτέμβριος", "οκτώβριος", "νοέμβριος", "δεκέμβριος",
+    "януари", "февруари", "март", "април", "май", "юни", "юли", "август", "септември", "октомври", "ноември", "декември",
+    // TA / TE / MR / GU / PA
+    "ஜனவரி", "பிப்ரவரி", "மார்ச்", "ஏப்ரல்", "மே", "ஜூன்", "ஜூலை", "ஆகஸ்ட்", "செப்டம்பர்", "அக்டோபர்", "நவம்பர்", "டிசம்பர்",
+    "జనవరి", "ఫిబ్రవరి", "మార్చి", "ఏప్రిల్", "మే", "జూన్", "జూలై", "ఆగస్టు", "సెప్టెంబర్", "అక్టోబర్", "నవంబర్", "డిసెంబర్",
+    "जानेवारी", "फेब्रुवारी", "मार्च", "एप्रिल", "मे", "जून", "जुलै", "ऑगस्ट", "सप्टेंबर", "ऑक्टोबर", "नोव्हेंबर", "डिसेंबर",
+    "જાન્યુઆરી", "ફેબ્રુઆરી", "માર્ચ", "એપ્રિલ", "મે", "જૂન", "જુલાઈ", "ઓગસ્ટ", "સપ્ટેમ્બર", "ઓક્ટોબર", "નવેમ્બર", "ડિસેમ્બર",
+    "ਜਨਵਰੀ", "ਫ਼ਰਵਰੀ", "ਮਾਰਚ", "ਅਪ੍ਰੈਲ", "ਮਈ", "ਜੂਨ", "ਜੁਲਾਈ", "ਅਗਸਤ", "ਸਤੰਬਰ", "ਅਕਤੂਬਰ", "ਨਵੰਬਰ", "ਦਸੰਬਰ"
   )
 
   val NAME_POLICY_ERROR_INDICATORS: List<String> = listOf(
@@ -654,11 +709,105 @@ object AutomationLanguagePack {
     "通过短信发送验证码", "通过短信", "短信", "簡訊",
     "smsでコードを送信", "smsで", "ショートメッセージ",
     "sms로 코드 보내기", "문자 메시지",
-    "எஸ்எம்எஸ்", "sms ద్వారా", "ਐਸਐਮਐਸ", "એસએમએસ"
+    "எஸ்எம்எஸ்", "sms ద్వారా", "ਐਸਐਮਐਸ", "એસએમએસ",
+    "sms द्वारे कोड पाठवा", "एसएमएसद्वारे", "मजकूर संदेश"
   )
 
   val WHATSAPP_DELIVERY_KEYWORDS: List<String> = listOf(
     "whatsapp", "হোয়াটসঅ্যাপ", "হোয়াটসঅ্যাপ", "व्हाट्सएप", "واتساب", "واٹس ایپ", "واتساپ",
-    "ватсап", "ওয়াটসঅ্যাপ"
+    "ватсап", "ওয়াটসঅ্যাপ", "וואטסאפ", "واټساپ", "হ୍ୱାଟ୍ସଆପ୍", "ವಾಟ್ಸಾಪ್", "വാട്ട്‌സ്ആപ്പ്"
   )
+
+  val REG_PAGE_CUES: List<String> = listOf(
+    "join facebook", "what's your name", "create a password", "create new account",
+    "ফেসবুকে যোগ দিন", "আপনার নাম কি", "একটি পাসওয়ার্ড তৈরি করুন",
+    "फेसबुक से जुड़ें", "आपका नाम क्या है", "पासवर्ड बनाएं",
+    "انضم إلى فيسبوك", "ما اسمك", "إنشاء كلمة مرور",
+    "únete a facebook", "cómo te llamas", "rejoindre facebook", "quel est votre nom",
+    "facebook beitreten", "wie heißt du", "entrar no facebook", "qual é o seu nome",
+    "bergabung dengan facebook", "siapa nama anda", "присоединиться к facebook"
+  )
+
+  val BIRTHDAY_CONFIRM_CUES: List<String> = listOf(
+    "setting your birthday", "confirm your birthday", "you're setting", "are you sure",
+    "জন্ম তারিখ নিশ্চিত", "আপনি কি নিশ্চিত", "जन्मदिन की पुष्टि", "क्या आप सुनिश्चित",
+    "تأكيد تاريخ ميلادك", "هل أنت متأكد",
+    "confirma tu fecha de nacimiento", "¿estás seguro?", "confirmer votre date de naissance",
+    "êtes-vous sûr", "geburtsdatum bestätigen", "confirmar sua data de nascimento"
+  )
+
+  val GENDER_ERROR_CUES: List<String> = listOf(
+    "please choose a gender", "choose a gender option",
+    "একটি লিঙ্গ নির্বাচন করুন", "অনুগ্রহ করে লিঙ্গ নির্বাচন করুন",
+    "कृपया एक लिंग चुनें", "الرجاء اختيار الجنس", "elige una opción de género",
+    "veuillez sélectionner un genre", "wähle ein geschlecht aus", "escolha uma opção de gênero"
+  )
+
+  fun hasRegionalBundle(language: AppLanguage?): Boolean {
+    if (language == null) return false
+    return REGIONAL_BUNDLES.containsKey(language.shortCode.uppercase())
+  }
+
+  /**
+   * Returns a compact keyword pack for a given slot language:
+   * - If [language] is null: merges core 30 + all regional bundles (91 total variants).
+   * - If [language] maps to a regional bundle: merges core 30 + ONLY that slot's active regional bundle.
+   * - If [language] is in the core 30: returns core 30 directly (zero extra regional bloat).
+   */
+  fun resolvePack(language: AppLanguage? = null): ResolvedKeywordPack {
+    val activeBundle = language?.shortCode?.uppercase()?.let { REGIONAL_BUNDLES[it] }
+    val activeBundles = if (activeBundle != null) listOf(activeBundle) else emptyList()
+
+    fun pick(base: List<String>, selector: (LangBundle) -> List<String>): List<String> {
+      return when {
+        language == null -> mergeUnique(base, selector)
+        activeBundles.isNotEmpty() -> mergeWithActive(base, activeBundles, selector)
+        else -> base
+      }
+    }
+
+    return ResolvedKeywordPack(
+      ageStep = pick(AGE_STEP_INDICATORS) { it.ageStep },
+      alreadyExists = pick(ALREADY_EXISTS_INDICATORS) { it.alreadyExists },
+      accountFound = pick(ACCOUNT_FOUND_INDICATORS) { it.accountFound },
+      noAccount = pick(NO_ACCOUNT_INDICATORS) { it.noAccount },
+      passwordOnIdentify = pick(PASSWORD_HINT_ON_IDENTIFY) { it.passwordOnIdentify },
+      otpWait = pick(OTP_WAIT_INDICATORS) { it.otpWait },
+      dialogCues = pick(DIALOG_CUES) { it.dialogCues },
+      appUpsell = pick(APP_UPSELL_PATTERNS) { it.appUpsell },
+      retryErrors = pick(RETRY_ERROR_PATTERNS) { it.retryErrors },
+      dismiss = pick(DISMISS_KEYWORDS) { it.dismiss },
+      retry = pick(RETRY_KEYWORDS) { it.retry },
+      confirm = pick(CONFIRM_KEYWORDS) { it.confirm },
+      negative = pick(NEGATIVE_KEYWORDS) { it.negative },
+      excludedActions = pick(EXCLUDED_ACTION_KEYWORDS) { it.excludedActions },
+      createExcludeExtra = pick(CREATE_EXCLUDE_EXTRA) { it.createExcludeExtra },
+      findExcludeExtra = pick(FIND_EXCLUDE_EXTRA) { it.findExcludeExtra },
+      createPrimary = pick(CREATE_PRIMARY_KEYWORDS) { it.createPrimary },
+      findPrimary = pick(FIND_PRIMARY_KEYWORDS) { it.findPrimary },
+      switchMobile = pick(SWITCH_MOBILE_CTA_KEYWORDS) { it.switchMobile },
+      findEntry = pick(FIND_ACCOUNT_ENTRY_KEYWORDS) { it.findEntry },
+      tryAnotherWay = pick(TRY_ANOTHER_WAY_KEYWORDS) { it.tryAnotherWay },
+      chooseAccount = pick(CHOOSE_ACCOUNT_KEYWORDS) { it.chooseAccount },
+      genderScreen = pick(GENDER_SCREEN_KEYWORDS) { it.genderScreen },
+      female = pick(FEMALE_LABELS) { it.female },
+      male = pick(MALE_LABELS) { it.male },
+      genderSkipCustom = pick(GENDER_SKIP_CUSTOM) { it.genderSkipCustom },
+      firstName = pick(FIRST_NAME_KEYWORDS) { it.firstName },
+      lastName = pick(LAST_NAME_KEYWORDS) { it.lastName },
+      password = pick(PASSWORD_KEYWORDS) { it.password },
+      phone = pick(PHONE_KEYWORDS) { it.phone },
+      email = pick(EMAIL_KEYWORDS) { it.email },
+      monthHint = pick(DROPDOWN_MONTH_HINTS) { it.monthHint },
+      dayHint = pick(DROPDOWN_DAY_HINTS) { it.dayHint },
+      yearHint = pick(DROPDOWN_YEAR_HINTS) { it.yearHint },
+      monthSamples = pick(LOCALIZED_MONTH_SAMPLES) { it.monthSamples },
+      namePolicyErrors = pick(NAME_POLICY_ERROR_INDICATORS) { it.namePolicyErrors },
+      smsDelivery = pick(SMS_DELIVERY_KEYWORDS) { it.smsDelivery },
+      whatsappDelivery = pick(WHATSAPP_DELIVERY_KEYWORDS) { it.whatsappDelivery },
+      regPageCues = pick(REG_PAGE_CUES) { it.regPageCues },
+      birthdayConfirmCues = pick(BIRTHDAY_CONFIRM_CUES) { it.birthdayConfirmCues },
+      genderErrorCues = pick(GENDER_ERROR_CUES) { it.genderErrorCues }
+    )
+  }
 }
