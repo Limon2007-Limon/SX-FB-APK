@@ -1751,6 +1751,9 @@ class AppFeaturesRobolectricTest {
     assertTrue(script.contains("!hasDeliveryChoices"))
     // Escalate to real WebView tap only after first synthetic click didn't advance page
     assertTrue(script.contains("if (clickCount >= 1 && targetButton.getBoundingClientRect"))
+    // OTP boxes are explicitly left blank and never filled with phone numbers
+    assertTrue(script.contains("if (isOtpField) return 'otp';"))
+    assertTrue(script.contains("if (fieldKind === 'otp')"))
   }
 }
 

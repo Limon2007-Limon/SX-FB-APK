@@ -1889,6 +1889,24 @@ object AutomationManager {
 
             const isAgeCompatibleType = type === 'number' || type === 'text' || type === 'tel' || type === 'date' || type === '' || input.tagName === 'SELECT';
 
+            const autocomplete = (input.getAttribute('autocomplete') || '').toLowerCase();
+            const maxLen = parseInt(input.getAttribute('maxlength') || '0', 10) || 0;
+            const isNonOtpCodeHint = name.includes('country') || id.includes('country') ||
+              name.includes('postal') || id.includes('postal') ||
+              name.includes('zip') || id.includes('zip') ||
+              combined.includes('country code') || combined.includes('dial code') ||
+              combined.includes('postal code') || combined.includes('zip code');
+
+            const isOtpField = !isPasswordField && !isPhoneHint && !isFirstNameBox && !isLastNameBox && !isNonOtpCodeHint && (
+              autocomplete === 'one-time-code' ||
+              name === 'n' ||
+              name.includes('otp') || id.includes('otp') ||
+              name.includes('code') || id.includes('code') ||
+              hasAnyToken(combined, lpOtpWait) ||
+              (!isAgeHint && (inputMode === 'numeric' || type === 'number' || type === 'tel' || type === 'text') && maxLen >= 4 && maxLen <= 8)
+            );
+
+            if (isOtpField) return 'otp';
             if (isFirstNameBox) return 'first_name';
             if (isLastNameBox) return 'last_name';
             if (isAgeHint && isAgeCompatibleType && !isPasswordField && !isPhoneHint) return 'age';
@@ -1955,6 +1973,11 @@ object AutomationManager {
             }
 
             const fieldKind = classifyField(input);
+            if (fieldKind === 'otp') {
+              // Never type into OTP/verification code boxes and never submit them empty
+              missingRequiredField = true;
+              return;
+            }
             if (fieldKind === 'unknown') {
               const isEmptyUnknown = !input.value || String(input.value).trim() === '';
               const hintUnknown = getFieldHintText(input);
